@@ -114,11 +114,20 @@ export function ReciteMushafView({
         const showSection =
           lineIndex === 0 ||
           lines[lineIndex - 1].sectionTitle !== ref.sectionTitle;
+        // Each section's lines form one inset-grouped list, as on Listen.
+        const lastInSection =
+          lineIndex === lines.length - 1 ||
+          lines[lineIndex + 1].sectionTitle !== ref.sectionTitle;
 
         const lineEl = (
           <View
             key={ref.line.id}
-            style={[styles.verseCard, isActiveLine && styles.verseCardActive]}
+            style={[
+              styles.verseCard,
+              showSection && styles.verseFirst,
+              lastInSection && styles.verseLast,
+              isActiveLine && styles.verseCardActive,
+            ]}
           >
             {/* badge */}
             <View
@@ -246,6 +255,8 @@ export function ReciteMushafView({
 
 const useStyles = makeStyles((t) => ({
   scroll: { flex: 1 },
+  // The lines sit in one inset-grouped list, like Listen and the line
+  // picker; section names are its section headers.
   content: {
     paddingTop: t.space.sm,
     paddingBottom: t.space.xl,
@@ -263,22 +274,24 @@ const useStyles = makeStyles((t) => ({
   verseCard: {
     position: "relative",
     marginHorizontal: t.space.md,
-    marginVertical: t.space.xxs,
     paddingVertical: t.space.sm,
     paddingHorizontal: t.space.md,
-    borderRadius: t.radius.lg,
     backgroundColor: t.c.surface,
-    // Same border width in every state, so the active line does not shift.
-    borderWidth: 1.5,
-    borderColor: "transparent",
+    borderBottomWidth: 0.5,
+    borderBottomColor: t.c.separator,
     flexDirection: "row-reverse",
     direction: "ltr",
     alignItems: "flex-start",
     gap: t.space.sm,
   },
+  verseFirst: { borderTopLeftRadius: t.radius.lg, borderTopRightRadius: t.radius.lg },
+  verseLast: {
+    borderBottomLeftRadius: t.radius.lg,
+    borderBottomRightRadius: t.radius.lg,
+    borderBottomWidth: 0,
+  },
   verseCardActive: {
     backgroundColor: t.c.accentFill,
-    borderColor: t.c.accent,
   },
   waveWrap: {
     position: "absolute",
