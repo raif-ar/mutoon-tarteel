@@ -336,7 +336,7 @@ const useStyles = makeStyles((t) => ({
     marginTop: t.space.md,
   },
   sample: { marginTop: t.space.lg },
-  features: { gap: t.space.lg, marginTop: t.space.xl },
+  features: { gap: t.space.md, marginTop: t.space.lg },
   feature: { flexDirection: "row", alignItems: "flex-start", gap: t.space.md },
   featureIcon: { marginTop: 2 },
   featureBody: { flex: 1, minWidth: 0 },
