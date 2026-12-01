@@ -13,7 +13,7 @@
     "recite:parse": "node ../scripts/parse-recite-log.mjs",
     "recite:pull": "node ../scripts/pull-recite-fixtures.mjs",
     "typecheck": "tsc --noEmit",
-    "postinstall": "node ../scripts/fetch-listener-model.mjs && node ../scripts/fetch-onnxruntime-ios.mjs",
+    "postinstall": "node ../scripts/fetch-listener-model.mjs && node ../scripts/fetch-onnxruntime-ios.mjs && node ../scripts/patch-audio-studio.mjs",
     "recite:gate": "node ../scripts/recite-phoneme-gate.mjs"
   },
   "dependencies": {
