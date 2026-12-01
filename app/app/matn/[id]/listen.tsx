@@ -20,13 +20,15 @@ import {
   PlayIcon,
   RepeatIcon,
 } from "../../../src/components/MutoonIcons";
+import { ArabicText } from "../../../src/components/ArabicText";
+import { LineBadge } from "../../../src/components/ui/LineRow";
 import { Press } from "../../../src/components/ui/Press";
 import { ScreenHeader } from "../../../src/components/ui/ScreenHeader";
 import { getMatn } from "../../../src/lib/content/loader";
 import { planFromParams, reciteParams } from "../../../src/lib/recite/session";
-import { colors, tint } from "../../../src/theme/colors";
 import { fonts } from "../../../src/theme/fonts";
-import { shadowCard, shadowFloat } from "../../../src/theme/shadows";
+import { makeStyles, useTheme } from "../../../src/theme/theme";
+import { scaleCap } from "../../../src/theme/tokens";
 
 const CAPSULE_HEIGHT = 72;
 
@@ -38,7 +40,9 @@ export default function ListenScreen() {
   }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  const t = useTheme();
+  const s = useStyles();
   const matn = getMatn(id);
   // Same clamping as Recite, so "Recite" from here covers exactly these lines.
   const lines = useMemo(
@@ -164,14 +168,15 @@ export default function ListenScreen() {
     router.back();
   };
 
-  const capsuleBottom = Math.max(insets.bottom, 14) + 10;
-  // Five controls do not fit a 375pt phone at the full gap.
-  const gap = width < 390 ? 8 : 14;
-  const showReciteLabel = width >= 345;
+  const capsuleBottom = Math.max(insets.bottom, t.space.sm) + t.space.xs;
+  // Five 44pt controls do not fit a 375pt phone at the full gap.
+  const gap = width < 390 ? t.space.xs : t.space.sm;
+  // The Recite label fits at the default text size from 345pt; larger text needs a wide phone.
+  const showReciteLabel = fontScale <= 1 ? width >= 345 : width >= 430;
   const repeating = repeat > 1;
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View style={[s.root, { paddingTop: insets.top }]}>
       <ScreenHeader
         title="Listen"
         onBack={goBack}
@@ -180,7 +185,7 @@ export default function ListenScreen() {
             <>
               {/* A leading left-to-right mark keeps the Arabic title first. */}
               {"‎"}
-              <Text style={styles.subtitleAr}>{first.sectionTitle}</Text>
+              <Text style={s.subtitleAr}>{first.sectionTitle}</Text>
               {` · lines ${first.globalIndex + 1}–${last.globalIndex + 1}`}
             </>
           ) : undefined
@@ -189,10 +194,10 @@ export default function ListenScreen() {
 
       <ScrollView
         ref={scrollRef}
-        style={styles.scroll}
+        style={s.scroll}
         contentContainerStyle={{
-          paddingTop: 6,
-          paddingBottom: capsuleBottom + CAPSULE_HEIGHT + 24,
+          paddingTop: t.space.xs,
+          paddingBottom: capsuleBottom + CAPSULE_HEIGHT + t.space.xl,
         }}
         showsVerticalScrollIndicator={false}
       >
@@ -202,7 +207,7 @@ export default function ListenScreen() {
           return (
             <Pressable
               key={ref.line.id}
-              style={[styles.line, active && styles.lineActive]}
+              style={[s.line, active && s.lineActive]}
               onPress={() => jump(i)}
               onLayout={(e) => {
                 lineOffsets.current[i] = e.nativeEvent.layout.y;
@@ -211,53 +216,52 @@ export default function ListenScreen() {
               accessibilityLabel={`Line ${lineNum}, ${ref.line.text_ar}`}
               accessibilityState={{ selected: active }}
             >
-              <View style={styles.badge}>
-                <Text style={styles.badgeNum} allowFontScaling={false}>
-                  {String(lineNum)}
-                </Text>
-              </View>
-              <Text style={[styles.lineText, active && styles.lineTextActive]}>
+              <LineBadge number={lineNum} />
+              <ArabicText
+                size="line"
+                style={[s.lineText, active && s.lineTextActive]}
+              >
                 {ref.line.text_ar}
-              </Text>
+              </ArabicText>
             </Pressable>
           );
         })}
       </ScrollView>
 
-      <View style={[styles.capsule, { bottom: capsuleBottom }]}>
+      <View style={[s.capsule, { bottom: capsuleBottom }]}>
         {Platform.OS === "ios" ? (
-          <BlurView intensity={40} tint="light" style={StyleSheet.absoluteFill} />
+          <BlurView intensity={40} tint={t.c.blurTint} style={StyleSheet.absoluteFill} />
         ) : null}
-        <View style={[styles.capsuleRow, { gap }]}>
+        <View style={[s.capsuleRow, { gap }]}>
           <Pressable
-            style={[styles.chip, repeating && styles.chipOn]}
+            style={[s.chip, repeating && s.chipOn]}
             onPress={cycleRepeat}
-            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Repeat each line"
             accessibilityValue={{ text: String(repeat) }}
           >
             <RepeatIcon
               size={15}
-              color={repeating ? colors.accent : colors.textMuted}
+              color={repeating ? t.c.accentText : t.c.labelSecondary}
             />
             <Text
-              style={[styles.chipText, repeating && styles.chipTextOn]}
-              allowFontScaling={false}
+              style={[s.chipText, repeating && s.chipTextOn]}
+              maxFontSizeMultiplier={scaleCap.control}
             >
               ×{repeat}
             </Text>
           </Pressable>
 
           <Pressable
-            style={styles.sideBtn}
+            style={s.sideBtn}
             onPress={() => jump(live.current.index - 1)}
             disabled={empty}
-            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Previous line"
           >
-            <ChevronLeftIcon size={17} />
+            <View style={s.sideRing}>
+              <ChevronLeftIcon size={t.size.iconSm} color={t.c.label} />
+            </View>
           </Pressable>
 
           <Press
@@ -266,33 +270,37 @@ export default function ListenScreen() {
             disabled={empty}
             accessibilityLabel={playing ? "Pause" : "Play"}
           >
-            <View style={styles.playBtn}>
-              {playing ? <PauseIcon size={22} /> : <PlayIcon size={22} />}
+            <View style={s.playBtn}>
+              {playing ? (
+                <PauseIcon size={t.size.icon} color={t.c.onAccent} />
+              ) : (
+                <PlayIcon size={t.size.icon} color={t.c.onAccent} />
+              )}
             </View>
           </Press>
 
           <Pressable
-            style={styles.sideBtn}
+            style={s.sideBtn}
             onPress={() => jump(live.current.index + 1)}
             disabled={empty}
-            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Next line"
           >
-            <ChevronRightIcon size={17} />
+            <View style={s.sideRing}>
+              <ChevronRightIcon size={t.size.iconSm} color={t.c.label} />
+            </View>
           </Pressable>
 
           <Pressable
-            style={styles.chip}
+            style={s.chip}
             onPress={recite}
             disabled={empty}
-            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Recite these lines"
           >
-            <MicIcon size={15} color={colors.textMuted} />
+            <MicIcon size={15} color={t.c.labelSecondary} />
             {showReciteLabel ? (
-              <Text style={styles.chipText} allowFontScaling={false}>
+              <Text style={s.chipText} maxFontSizeMultiplier={scaleCap.control}>
                 Recite
               </Text>
             ) : null}
@@ -303,128 +311,113 @@ export default function ListenScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   root: {
     flex: 1,
     direction: "ltr",
-    backgroundColor: colors.bg,
+    backgroundColor: t.c.bg,
   },
+  // Nested in the header's subtitle line, so only the face and size change.
   subtitleAr: {
-    fontFamily: fonts.arabic,
-    fontSize: 14,
+    fontFamily: t.arabic.inline.fontFamily,
+    fontSize: t.arabic.inline.fontSize,
   },
   scroll: { flex: 1 },
   line: {
     flexDirection: "row-reverse",
     direction: "ltr",
     alignItems: "center",
-    gap: 12,
-    marginHorizontal: 16,
-    marginVertical: 3,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 18,
+    gap: t.space.sm,
+    minHeight: t.size.minTarget,
+    marginHorizontal: t.space.md,
+    marginVertical: t.space.xxs,
+    paddingVertical: t.space.sm,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radius.md,
     // Always there, so a row does not shift when it becomes the current one.
     borderWidth: 1.5,
     borderColor: "transparent",
   },
   lineActive: {
-    backgroundColor: tint(7),
-    borderColor: tint(28),
-    ...shadowCard,
-  },
-  badge: {
-    width: 25,
-    height: 25,
-    borderRadius: 13,
-    flexShrink: 0,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1.5,
-    borderColor: colors.divider,
-  },
-  badgeNum: {
-    fontFamily: fonts.uiBold,
-    fontSize: 11.5,
-    color: colors.faint,
-    textAlign: "center",
-    includeFontPadding: false,
-    fontVariant: ["tabular-nums"],
+    backgroundColor: t.c.accentFill,
+    borderColor: t.c.accentFillStrong,
+    ...t.shadow.card,
   },
   lineText: {
     flex: 1,
     minWidth: 0,
-    fontFamily: fonts.arabic,
-    fontSize: 21,
-    lineHeight: 38,
-    color: colors.text,
     textAlign: "right",
-    writingDirection: "rtl",
-    includeFontPadding: false,
   },
   lineTextActive: {
-    color: colors.accentDim,
+    color: t.c.accentText,
   },
   capsule: {
     position: "absolute",
-    left: 16,
-    right: 16,
+    left: t.space.md,
+    right: t.space.md,
     height: CAPSULE_HEIGHT,
-    borderRadius: 36,
-    backgroundColor: colors.capsule,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.bar,
     borderWidth: 1,
-    borderColor: colors.capsuleBorder,
+    borderColor: t.c.barBorder,
     overflow: Platform.OS === "ios" ? "hidden" : "visible",
-    ...shadowFloat,
+    ...t.shadow.float,
   },
   capsuleRow: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 14,
+    paddingHorizontal: t.space.xs,
   },
   chip: {
-    height: 36,
-    paddingHorizontal: 12,
-    borderRadius: 18,
+    minHeight: t.size.minTarget,
+    paddingHorizontal: t.space.sm,
+    borderRadius: t.radius.sm,
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    backgroundColor: colors.surfaceAlt,
+    gap: t.space.xxs,
+    backgroundColor: t.c.fill,
   },
   chipOn: {
-    backgroundColor: tint(10),
+    backgroundColor: t.c.accentFill,
   },
   chipText: {
+    ...t.type.footnote,
     fontFamily: fonts.uiBold,
-    fontSize: 12.5,
-    color: colors.textMuted,
+    color: t.c.labelSecondary,
     fontVariant: ["tabular-nums"],
   },
   chipTextOn: {
-    color: colors.accent,
+    color: t.c.accentText,
   },
+  // A 44pt target around the visible ring.
   sideBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: t.size.minTarget,
+    height: t.size.minTarget,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sideRing: {
+    width: 36,
+    height: 36,
+    borderRadius: t.radius.full,
     borderWidth: 1.5,
-    borderColor: colors.divider,
+    borderColor: t.c.separator,
     alignItems: "center",
     justifyContent: "center",
   },
   playBtn: {
     width: 54,
     height: 54,
-    borderRadius: 27,
-    backgroundColor: colors.accent,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.accent,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: colors.accent,
+    shadowColor: t.c.accent,
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
+    shadowOpacity: 0.35 * t.c.shadowOpacity,
     shadowRadius: 9,
-    elevation: 5,
+    elevation: t.c.shadowOpacity ? 5 : 0,
   },
-});
+}));

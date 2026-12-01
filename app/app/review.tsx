@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MicIcon } from "../src/components/MutoonIcons";
 import { Cta } from "../src/components/ui/Cta";
@@ -11,8 +11,9 @@ import { toMatnListItem } from "../src/lib/content/matnMeta";
 import { listSlips, type SlipRow } from "../src/lib/db/database";
 import { liveSlips } from "../src/lib/recite/reviewSlips";
 import { practiceParams } from "../src/lib/recite/session";
-import { colors } from "../src/theme/colors";
 import { fonts } from "../src/theme/fonts";
+import { makeStyles, useTheme } from "../src/theme/theme";
+import { scaleCap } from "../src/theme/tokens";
 
 /** A line with at least one word still to review. */
 interface ReviewLine {
@@ -73,9 +74,10 @@ function plural(n: number, word: string): string {
 }
 
 function SlipCount({ n }: { n: number }) {
+  const s = useStyles();
   return (
-    <View style={styles.count}>
-      <Text style={styles.countText} allowFontScaling={false}>
+    <View style={s.count}>
+      <Text style={s.countText} maxFontSizeMultiplier={scaleCap.control}>
         {n}
       </Text>
     </View>
@@ -85,6 +87,8 @@ function SlipCount({ n }: { n: number }) {
 export default function ReviewScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const t = useTheme();
+  const s = useStyles();
   // null until the first read finishes, so the empty message never flashes.
   const [groups, setGroups] = useState<ReviewGroup[] | null>(null);
 
@@ -125,7 +129,7 @@ export default function ReviewScreen() {
   const showTitles = (groups?.length ?? 0) > 1;
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View style={[s.root, { paddingTop: insets.top }]}>
       <ScreenHeader
         title="Review"
         subtitle={
@@ -136,34 +140,34 @@ export default function ReviewScreen() {
       />
 
       {groups == null ? null : lineCount === 0 ? (
-        <Text style={styles.empty}>
+        <Text style={s.empty}>
           Nothing to review.{"\n"}Words you miss while reciting collect here.
         </Text>
       ) : (
         <>
-          <Text style={styles.hint}>
+          <Text style={s.hint}>
             Lines where a word slipped. Recite a line cleanly and it leaves
             this list.
           </Text>
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={[
-              styles.list,
-              { paddingBottom: insets.bottom + 24 },
+              s.list,
+              { paddingBottom: insets.bottom + t.space.xl },
             ]}
           >
             {groups.map((group) => (
               <View key={group.matnId}>
                 {showTitles ? (
                   <Text
-                    style={styles.groupTitle}
+                    style={s.groupTitle}
                     numberOfLines={1}
                     accessibilityRole="header"
                   >
                     {group.title}
                   </Text>
                 ) : null}
-                <View style={styles.rows}>
+                <View style={s.rows}>
                   {group.lines.map((line) => (
                     <LineRow
                       key={line.lineIndex}
@@ -175,9 +179,9 @@ export default function ReviewScreen() {
                     />
                   ))}
                 </View>
-                <View style={styles.cta}>
+                <View style={s.cta}>
                   <Cta
-                    icon={<MicIcon size={18} />}
+                    icon={<MicIcon size={t.size.iconSm} />}
                     label={
                       group.lines.length === 1
                         ? "Practice this line"
@@ -200,60 +204,55 @@ export default function ReviewScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   root: {
     flex: 1,
     direction: "ltr",
-    backgroundColor: colors.bg,
+    backgroundColor: t.c.bg,
   },
   hint: {
-    fontFamily: fonts.ui,
-    fontSize: 13,
-    lineHeight: 19,
-    color: colors.textMuted,
-    paddingHorizontal: 20,
-    paddingBottom: 12,
+    ...t.type.footnote,
+    color: t.c.labelSecondary,
+    paddingHorizontal: t.space.gutter,
+    paddingBottom: t.space.sm,
   },
   list: {
-    paddingHorizontal: 16,
-    gap: 28,
+    paddingHorizontal: t.space.md,
+    gap: t.space.xxl,
   },
+  // Rule 10: a section label, 8pt above its group.
   groupTitle: {
-    fontFamily: fonts.uiBold,
-    fontSize: 14.5,
-    color: colors.ink,
-    paddingHorizontal: 4,
-    marginBottom: 10,
+    ...t.type.footnote,
+    fontFamily: fonts.uiSemiBold,
+    color: t.c.labelSecondary,
+    paddingHorizontal: t.space.xxs,
+    marginBottom: t.space.xs,
   },
   rows: {
-    gap: 6,
+    gap: t.space.xs,
   },
   // The button sits 20 from the screen edge, 4 in from the rows.
   cta: {
-    paddingTop: 16,
-    paddingHorizontal: 4,
+    paddingTop: t.space.md,
+    paddingHorizontal: t.space.xxs,
   },
   count: {
     flexShrink: 0,
-    paddingVertical: 2,
-    paddingHorizontal: 8,
-    borderRadius: 9,
-    backgroundColor: "rgba(217,83,74,0.08)",
+    paddingVertical: t.space.xxs,
+    paddingHorizontal: t.space.xs,
+    borderRadius: t.radius.xs,
+    backgroundColor: t.c.dangerFill,
   },
   countText: {
-    fontFamily: fonts.uiBold,
-    fontSize: 11,
-    lineHeight: 16,
-    color: colors.error,
+    ...t.type.caption2,
+    color: t.c.dangerText,
     fontVariant: ["tabular-nums"],
   },
   empty: {
-    fontFamily: fonts.ui,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.textMuted,
+    ...t.type.subhead,
+    color: t.c.labelSecondary,
     textAlign: "center",
-    marginTop: 32,
-    marginHorizontal: 20,
+    marginTop: t.space.xxl,
+    marginHorizontal: t.space.gutter,
   },
-});
+}));

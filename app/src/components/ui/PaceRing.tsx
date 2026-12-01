@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { colors, tint } from "../../theme/colors";
+import { useTheme } from "../../theme/theme";
 import { Ring } from "./Ring";
 
 interface PaceRingProps {
@@ -7,17 +7,21 @@ interface PaceRingProps {
   fraction: number;
   size?: number;
   stroke?: number;
+  /** Passed to the ring; makes it one accessible element that reads its value. */
+  accessibilityLabel?: string;
   /** Centered inside the ring, e.g. a percentage. */
   children?: ReactNode;
 }
 
-/** Ring for today's pace: accent arc on a light accent track. */
+/** Ring for today's pace: accent arc on an accent-wash track. */
 export function PaceRing({
   fraction,
   size = 46,
   stroke = 5,
+  accessibilityLabel,
   children,
 }: PaceRingProps) {
+  const t = useTheme();
   // A pace of zero minutes or a value still loading would otherwise reach the
   // ring as NaN.
   const safe = Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0;
@@ -27,8 +31,9 @@ export function PaceRing({
       size={size}
       stroke={stroke}
       pct={safe * 100}
-      color={colors.accent}
-      track={tint(14)}
+      color={t.c.accent}
+      track={t.c.accentFill}
+      accessibilityLabel={accessibilityLabel}
     >
       {children}
     </Ring>

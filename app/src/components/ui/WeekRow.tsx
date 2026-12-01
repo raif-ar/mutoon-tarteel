@@ -1,6 +1,7 @@
-import { StyleSheet, Text, View } from "react-native";
-import { colors, tint } from "../../theme/colors";
+import { Text, View } from "react-native";
 import { fonts } from "../../theme/fonts";
+import { makeStyles, useTheme } from "../../theme/theme";
+import { scaleCap } from "../../theme/tokens";
 import { CheckIcon } from "../MutoonIcons";
 
 interface WeekRowProps {
@@ -42,6 +43,8 @@ function lastSevenDays(week: number[]): WeekDay[] {
 
 /** Seven day dots for the practice streak: a check on each day with a session. */
 export function WeekRow({ week, dotSize = 28 }: WeekRowProps) {
+  const t = useTheme();
+  const s = useStyles();
   const days = lastSevenDays(week);
   const doneCount = days.filter((d) => d.done).length;
   const dot = { width: dotSize, height: dotSize, borderRadius: dotSize / 2 };
@@ -49,27 +52,30 @@ export function WeekRow({ week, dotSize = 28 }: WeekRowProps) {
 
   return (
     <View
-      style={styles.row}
+      style={s.row}
       accessible
       accessibilityLabel={`Practiced ${doneCount} of the last 7 days`}
     >
       {days.map((d, i) => (
-        <View key={i} style={styles.day}>
+        <View key={i} style={s.day}>
           <View
             style={[
-              styles.dot,
+              s.dot,
               dot,
-              d.done && (d.isToday ? styles.dotToday : styles.dotDone),
+              d.done && (d.isToday ? s.dotToday : s.dotDone),
             ]}
           >
             {d.done ? (
               <CheckIcon
                 size={checkSize}
-                color={d.isToday ? "#fff" : colors.accent}
+                color={d.isToday ? t.c.onAccent : t.c.accentText}
               />
             ) : null}
           </View>
-          <Text style={[styles.label, d.isToday && styles.labelToday]}>
+          <Text
+            style={[s.label, d.isToday && s.labelToday]}
+            maxFontSizeMultiplier={scaleCap.control}
+          >
             {d.label}
           </Text>
         </View>
@@ -78,7 +84,7 @@ export function WeekRow({ week, dotSize = 28 }: WeekRowProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   row: {
     alignSelf: "stretch",
     flexDirection: "row",
@@ -87,30 +93,26 @@ const styles = StyleSheet.create({
   },
   day: {
     alignItems: "center",
-    gap: 5,
+    gap: t.space.xxs,
   },
   dot: {
-    backgroundColor: "rgba(22,33,30,0.05)",
+    backgroundColor: t.c.fill,
     alignItems: "center",
     justifyContent: "center",
   },
   dotDone: {
-    backgroundColor: tint(12),
+    backgroundColor: t.c.accentFill,
   },
   dotToday: {
-    backgroundColor: colors.amber,
-    shadowColor: colors.amber,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    elevation: 3,
+    backgroundColor: t.c.streak,
+    ...t.shadow.card,
   },
   label: {
-    fontFamily: fonts.uiBold,
-    fontSize: 10.5,
-    color: colors.faint,
+    ...t.type.caption2,
+    fontFamily: fonts.uiSemiBold,
+    color: t.c.labelSecondary,
   },
   labelToday: {
-    color: colors.ink,
+    color: t.c.label,
   },
-});
+}));

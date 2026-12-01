@@ -1,14 +1,11 @@
-import { useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ChevronLeftIcon } from "../src/components/MutoonIcons";
-import { Press } from "../src/components/ui/Press";
+import { Cta } from "../src/components/ui/Cta";
+import { ScreenHeader } from "../src/components/ui/ScreenHeader";
 import { runListeningCheck, type ListeningCheckResult } from "../src/lib/recite/listeningCheck";
 import { isListenerAvailable } from "../src/lib/recite/nativeListener";
-import { colors } from "../src/theme/colors";
-import { fonts } from "../src/theme/fonts";
-import { shadowCard } from "../src/theme/shadows";
+import { makeStyles } from "../src/theme/theme";
 
 type Phase =
   | { kind: "running" }
@@ -17,8 +14,8 @@ type Phase =
 
 /** Settings → Check listening: proves the on-device engine works on this phone. */
 export default function ListeningCheckScreen() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
+  const s = useStyles();
   const [phase, setPhase] = useState<Phase>({ kind: "running" });
 
   const run = useCallback(() => {
@@ -53,43 +50,50 @@ export default function ListeningCheckScreen() {
     body = phase.message;
   }
 
+  // VoiceOver hears the result when the check finishes.
+  useEffect(() => {
+    if (phase.kind !== "running") AccessibilityInfo.announceForAccessibility(`${title}. ${body}`);
+  }, [phase, title, body]);
+
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Back">
-          <ChevronLeftIcon />
-        </Pressable>
-        <Text style={styles.headerTitle}>Check listening</Text>
-        <View style={styles.headerBtn} />
-      </View>
-      <View style={styles.card}>
-        <Text style={styles.title} testID="listening-check-title">{title}</Text>
-        <Text style={styles.body} testID="listening-check-body">{body}</Text>
-        <Text style={styles.note}>Runs on this phone. Nothing is uploaded.</Text>
+    <View style={[s.root, { paddingTop: insets.top }]}>
+      <ScreenHeader title="Check listening" />
+      <View style={s.card}>
+        <Text
+          style={s.title}
+          testID="listening-check-title"
+          accessibilityRole="header"
+          accessibilityLiveRegion="polite"
+        >
+          {title}
+        </Text>
+        <Text style={s.body} testID="listening-check-body" accessibilityLiveRegion="polite">
+          {body}
+        </Text>
+        <Text style={s.note}>Runs on this phone. Nothing is uploaded.</Text>
       </View>
       {phase.kind !== "running" ? (
-        <View style={styles.footer}>
-          <Press onPress={run} scale={0.97}>
-            <View style={styles.cta}>
-              <Text style={styles.ctaText}>Run again</Text>
-            </View>
-          </Press>
+        <View style={s.footer}>
+          <Cta label="Run again" onPress={run} size="lg" />
         </View>
       ) : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg, direction: "ltr" },
-  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingTop: 2, paddingBottom: 10, gap: 8 },
-  headerBtn: { width: 34, height: 34, alignItems: "center", justifyContent: "center" },
-  headerTitle: { flex: 1, textAlign: "center", fontFamily: fonts.uiBold, fontSize: 19, color: colors.text },
-  card: { marginHorizontal: 20, marginTop: 10, padding: 20, borderRadius: 20, backgroundColor: colors.card, gap: 8, ...shadowCard },
-  title: { fontFamily: fonts.uiBold, fontSize: 20, color: colors.ink, letterSpacing: -0.3 },
-  body: { fontFamily: fonts.ui, fontSize: 14.5, lineHeight: 21, color: colors.text },
-  note: { fontFamily: fonts.ui, fontSize: 12.5, color: colors.textMuted, marginTop: 4 },
-  footer: { paddingHorizontal: 20, paddingTop: 16 },
-  cta: { height: 52, borderRadius: 18, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
-  ctaText: { fontFamily: fonts.uiBold, fontSize: 16, color: "#fff" },
-});
+const useStyles = makeStyles((t) => ({
+  root: { flex: 1, backgroundColor: t.c.bg, direction: "ltr" },
+  card: {
+    marginHorizontal: t.space.gutter,
+    marginTop: t.space.xs,
+    padding: t.space.lg,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surface,
+    gap: t.space.xs,
+    ...t.shadow.card,
+  },
+  title: { ...t.type.title3, color: t.c.label },
+  body: { ...t.type.subhead, color: t.c.label },
+  note: { ...t.type.footnote, color: t.c.labelSecondary, marginTop: t.space.xxs },
+  footer: { paddingHorizontal: t.space.gutter, paddingTop: t.space.md },
+}));

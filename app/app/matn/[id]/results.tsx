@@ -1,8 +1,12 @@
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, { FadeInDown, ZoomIn } from "react-native-reanimated";
+import Animated, {
+  FadeInDown,
+  ZoomIn,
+  useReducedMotion,
+} from "react-native-reanimated";
 import { FlameIcon } from "../../../src/components/MutoonIcons";
 import { CountUp } from "../../../src/components/ui/CountUp";
 import { Cta } from "../../../src/components/ui/Cta";
@@ -19,9 +23,10 @@ import {
   setLastSessionResult,
   type SessionSlip,
 } from "../../../src/lib/recite/session";
-import { colors, tint } from "../../../src/theme/colors";
 import { fonts } from "../../../src/theme/fonts";
-import { shadowCard } from "../../../src/theme/shadows";
+import { haptic } from "../../../src/theme/haptics";
+import { makeStyles, useTheme } from "../../../src/theme/theme";
+import { scaleCap } from "../../../src/theme/tokens";
 
 function fmtDuration(sec: number): string {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
@@ -35,22 +40,23 @@ function slipNote(slip: SessionSlip): string {
 }
 
 function SlipRow({ slip }: { slip: SessionSlip }) {
+  const s = useStyles();
   const showHeard = slip.kind === "wrong" && slip.heard !== "";
   return (
     <View
-      style={styles.slipRow}
+      style={s.slipRow}
       accessible
       accessibilityLabel={`Line ${slip.lineNumber}, ${slip.expectedWord}. ${slipNote(slip)}`}
     >
       <SlipTile word={slip.expectedWord} />
-      <View style={styles.slipBody}>
-        <Text style={styles.slipLine}>Line {slip.lineNumber}</Text>
+      <View style={s.slipBody}>
+        <Text style={s.slipLine}>Line {slip.lineNumber}</Text>
         {showHeard ? (
-          <Text style={styles.slipSub}>
-            Sounded like <Text style={styles.slipHeard}>{slip.heard}</Text>
+          <Text style={s.slipSub}>
+            Sounded like <Text style={s.slipHeard}>{slip.heard}</Text>
           </Text>
         ) : (
-          <Text style={styles.slipSub}>{slipNote(slip)}</Text>
+          <Text style={s.slipSub}>{slipNote(slip)}</Text>
         )}
       </View>
     </View>
@@ -61,6 +67,12 @@ export default function ResultsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const t = useTheme();
+  const s = useStyles();
+  // Rule 13: entrance animations are skipped under Reduce Motion.
+  const reduceMotion = useReducedMotion();
+  const enter = <T,>(animation: T): T | undefined =>
+    reduceMotion ? undefined : animation;
 
   // Read once: Continue and Practice clear the stored result while this screen
   // is still on its way out, and it must keep showing what it has.
@@ -76,6 +88,12 @@ export default function ResultsScreen() {
     void getPracticeStreak().then(setStreak);
     void getDailyActivity(7).then(setWeek);
   }, []);
+
+  // Rule 12: a finished session gets one success haptic.
+  const hasResult = result != null;
+  useEffect(() => {
+    if (hasResult) haptic.success();
+  }, [hasResult]);
 
   // Opened without a session behind it (e.g. a cold deep link): nothing to show.
   if (!result) return <Redirect href="/(tabs)/library" />;
@@ -120,53 +138,67 @@ export default function ResultsScreen() {
   };
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View style={[s.root, { paddingTop: insets.top }]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={s.scroll}
       >
         <Animated.Text
-          entering={FadeInDown.duration(550)}
-          style={styles.kicker}
+          entering={enter(FadeInDown.duration(550))}
+          style={s.kicker}
         >
-          SESSION COMPLETE
+          Session complete
         </Animated.Text>
         <Animated.Text
-          entering={FadeInDown.delay(60).duration(550)}
-          style={styles.headline}
+          entering={enter(FadeInDown.delay(60).duration(550))}
+          style={s.headline}
+          accessibilityRole="header"
         >
           {headline}
         </Animated.Text>
 
         {/* Accuracy ring */}
         <Animated.View
-          entering={ZoomIn.delay(150).duration(500)}
-          style={styles.ringWrap}
+          entering={enter(ZoomIn.delay(150).duration(500))}
+          style={s.ringWrap}
         >
-          <Ring size={158} stroke={11} pct={accuracy} delay={350} track={tint(10)}>
+          <Ring
+            size={158}
+            stroke={11}
+            pct={accuracy}
+            delay={350}
+            color={t.c.accent}
+            track={t.c.accentFill}
+            accessibilityLabel="Accuracy"
+          >
             <View style={{ alignItems: "center" }}>
               <CountUp
                 to={accuracy}
                 decimals={1}
                 duration={1400}
                 delay={450}
-                style={styles.ringValue}
+                style={s.ringValue}
+                maxFontSizeMultiplier={scaleCap.control}
               />
-              <Text style={styles.ringLabel}>accuracy</Text>
+              <Text style={s.ringLabel} maxFontSizeMultiplier={scaleCap.control}>
+                accuracy
+              </Text>
             </View>
           </Ring>
         </Animated.View>
 
         {/* Stats */}
-        <View style={styles.statRow}>
-          {stats.map((s, i) => (
+        <View style={s.statRow}>
+          {stats.map((stat, i) => (
             <Animated.View
-              key={s.label}
-              entering={FadeInDown.delay(450 + i * 80).duration(550)}
-              style={styles.statCard}
+              key={stat.label}
+              entering={enter(FadeInDown.delay(450 + i * 80).duration(550))}
+              style={s.statCard}
+              accessible
+              accessibilityLabel={`${stat.label}, ${stat.value}`}
             >
-              <Text style={styles.statValue}>{s.value}</Text>
-              <Text style={styles.statLabel}>{s.label}</Text>
+              <Text style={s.statValue}>{stat.value}</Text>
+              <Text style={s.statLabel}>{stat.label}</Text>
             </Animated.View>
           ))}
         </View>
@@ -174,10 +206,10 @@ export default function ResultsScreen() {
         {/* Every slip of the session */}
         {slipCount > 0 ? (
           <Animated.View
-            entering={FadeInDown.delay(700).duration(550)}
-            style={styles.slipCard}
+            entering={enter(FadeInDown.delay(700).duration(550))}
+            style={s.slipCard}
           >
-            <Text style={styles.slipTitle}>
+            <Text style={s.slipTitle} accessibilityRole="header">
               {slipCount === 1
                 ? "1 word to review"
                 : `${slipCount} words to review`}
@@ -193,21 +225,21 @@ export default function ResultsScreen() {
 
         {/* Streak */}
         <Animated.View
-          entering={FadeInDown.delay(850).duration(550)}
-          style={styles.streakCard}
+          entering={enter(FadeInDown.delay(850).duration(550))}
+          style={s.streakCard}
         >
-          <View style={styles.streakHead}>
+          <View style={s.streakHead}>
             <FlameIcon size={22} />
-            <Text style={styles.streakTitle}>
+            <Text style={s.streakTitle}>
               <CountUp
                 to={streak}
                 duration={800}
                 delay={1100}
-                style={styles.streakTitle}
+                style={s.streakTitle}
               />
               -day streak
             </Text>
-            <Text style={styles.streakHint}>Keep it warm</Text>
+            <Text style={s.streakHint}>Keep it warm</Text>
           </View>
           <WeekRow week={week} />
         </Animated.View>
@@ -215,7 +247,10 @@ export default function ResultsScreen() {
 
       {/* CTA */}
       <View
-        style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 20) + 14 }]}
+        style={[
+          s.footer,
+          { paddingBottom: Math.max(insets.bottom, t.space.gutter) + t.space.sm },
+        ]}
       >
         {slipCount > 0 ? (
           <>
@@ -233,150 +268,142 @@ export default function ResultsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   root: {
     flex: 1,
-    backgroundColor: colors.bg,
+    backgroundColor: t.c.bg,
     direction: "ltr",
   },
   scroll: {
-    paddingHorizontal: 24,
-    paddingTop: 20,
+    paddingHorizontal: t.space.xl,
+    paddingTop: t.space.lg,
     // Room for the last card's shadow above the footer once the slip list makes the page scroll.
-    paddingBottom: 20,
+    paddingBottom: t.space.lg,
     alignItems: "center",
   },
   kicker: {
-    fontFamily: fonts.uiBold,
-    fontSize: 13,
-    color: colors.accent,
-    letterSpacing: 1.4,
+    ...t.type.footnote,
+    fontFamily: fonts.uiSemiBold,
+    color: t.c.accentText,
   },
   headline: {
-    fontFamily: fonts.uiBold,
-    fontSize: 26,
-    color: colors.ink,
-    letterSpacing: -0.6,
-    marginTop: 4,
+    ...t.type.title1,
+    color: t.c.label,
+    marginTop: t.space.xxs,
     textAlign: "center",
   },
   ringWrap: {
-    marginTop: 26,
-    marginBottom: 8,
+    marginTop: t.space.xl,
+    marginBottom: t.space.xs,
   },
   ringValue: {
-    fontFamily: fonts.uiBold,
-    fontSize: 36,
-    color: colors.ink,
-    letterSpacing: -1,
+    ...t.type.largeTitle,
+    color: t.c.label,
   },
   ringLabel: {
+    ...t.type.caption,
     fontFamily: fonts.uiSemiBold,
-    fontSize: 12,
-    color: colors.textMuted,
-    marginTop: -2,
+    color: t.c.labelSecondary,
   },
   statRow: {
     flexDirection: "row",
-    gap: 9,
+    gap: t.space.xs,
     width: "100%",
-    marginTop: 18,
+    marginTop: t.space.lg,
   },
   statCard: {
     flex: 1,
-    paddingVertical: 13,
-    paddingHorizontal: 8,
-    borderRadius: 18,
-    backgroundColor: colors.card,
+    paddingVertical: t.space.sm,
+    paddingHorizontal: t.space.xs,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surface,
     alignItems: "center",
-    gap: 3,
-    ...shadowCard,
+    gap: t.space.xxs,
+    ...t.shadow.card,
   },
   statValue: {
+    ...t.type.title2,
     fontFamily: fonts.uiBold,
-    fontSize: 20,
-    color: colors.ink,
-    letterSpacing: -0.3,
+    color: t.c.label,
     fontVariant: ["tabular-nums"],
   },
   statLabel: {
-    fontFamily: fonts.uiSemiBold,
-    fontSize: 11.5,
-    color: colors.textMuted,
+    ...t.type.caption,
+    color: t.c.labelSecondary,
   },
   slipCard: {
     width: "100%",
-    marginTop: 12,
-    paddingTop: 14,
-    paddingHorizontal: 16,
-    paddingBottom: 6,
-    borderRadius: 20,
-    backgroundColor: colors.card,
-    ...shadowCard,
+    marginTop: t.space.sm,
+    paddingTop: t.space.sm,
+    paddingHorizontal: t.space.md,
+    paddingBottom: t.space.xxs,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surface,
+    ...t.shadow.card,
   },
+  // Rule 10: a section label.
   slipTitle: {
-    fontFamily: fonts.uiBold,
-    fontSize: 14,
-    color: colors.ink,
-    marginBottom: 6,
+    ...t.type.footnote,
+    fontFamily: fonts.uiSemiBold,
+    color: t.c.labelSecondary,
+    marginBottom: t.space.xs,
   },
   slipRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingVertical: 8,
+    gap: t.space.sm,
+    paddingVertical: t.space.xs,
     borderTopWidth: 1,
-    borderTopColor: colors.divider,
+    borderTopColor: t.c.separator,
   },
   slipBody: {
     flex: 1,
     minWidth: 0,
   },
   slipLine: {
+    ...t.type.footnote,
     fontFamily: fonts.uiSemiBold,
-    fontSize: 13,
-    color: colors.ink,
+    color: t.c.label,
   },
   slipSub: {
+    ...t.type.caption,
     fontFamily: fonts.ui,
-    fontSize: 12,
-    color: colors.textMuted,
+    color: t.c.labelSecondary,
     writingDirection: "ltr",
   },
   slipHeard: {
-    fontFamily: fonts.arabic,
-    fontSize: 15,
-    color: colors.error,
+    ...t.arabic.inline,
+    color: t.c.dangerText,
   },
   streakCard: {
     width: "100%",
-    marginTop: 12,
-    paddingVertical: 16,
-    paddingHorizontal: 18,
-    borderRadius: 20,
-    backgroundColor: colors.card,
-    ...shadowCard,
+    marginTop: t.space.sm,
+    paddingVertical: t.space.md,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surface,
+    ...t.shadow.card,
   },
   streakHead: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    marginBottom: 13,
+    gap: t.space.xs,
+    marginBottom: t.space.sm,
   },
   streakTitle: {
+    ...t.type.callout,
     fontFamily: fonts.uiBold,
-    fontSize: 15.5,
-    color: colors.ink,
+    color: t.c.label,
   },
   streakHint: {
-    marginLeft: "auto",
+    ...t.type.caption,
     fontFamily: fonts.uiSemiBold,
-    fontSize: 12,
-    color: colors.textMuted,
+    marginLeft: "auto",
+    color: t.c.labelSecondary,
   },
   footer: {
-    paddingHorizontal: 24,
-    paddingTop: 14,
-    gap: 9,
+    paddingHorizontal: t.space.xl,
+    paddingTop: t.space.sm,
+    gap: t.space.xs,
   },
-});
+}));

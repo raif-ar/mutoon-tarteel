@@ -10,9 +10,8 @@ import type { FlatLineRef } from "../types/content";
 import { arabicWordStyle } from "./ArabicText";
 import { CheckIcon } from "./MutoonIcons";
 import { Waveform } from "./ui/Waveform";
-import { colors, tint } from "../theme/colors";
+import { makeStyles, useTheme } from "../theme/theme";
 import { fonts } from "../theme/fonts";
-import { shadowCard } from "../theme/shadows";
 
 type WordState =
   | "hidden"
@@ -63,6 +62,8 @@ export function ReciteMushafView({
   listening = false,
   style,
 }: ReciteMushafViewProps) {
+  const { legacy: colors, tint } = useTheme();
+  const styles = useStyles();
   const scrollRef = useRef<ScrollView>(null);
   const lineOffsets = useRef<number[]>([]);
 
@@ -135,7 +136,7 @@ export function ReciteMushafView({
               ) : (
                 <Text
                   style={[styles.badgeNum, isActiveLine && styles.badgeNumActive]}
-                  allowFontScaling={false}
+                  maxFontSizeMultiplier={1.3}
                 >
                   {String(lineNum)}
                 </Text>
@@ -167,7 +168,7 @@ export function ReciteMushafView({
                           state === "hiddenCurrent" && styles.hiddenCurrentWord,
                           state === "mistakeCurrent" && styles.hiddenSlipWord,
                         ])}
-                        allowFontScaling={false}
+                        maxFontSizeMultiplier={1.3}
                       >
                         •
                       </Text>
@@ -176,7 +177,7 @@ export function ReciteMushafView({
                   return (
                     <Text
                       key={`${ref.line.id}-${wordIndex}`}
-                      allowFontScaling={false}
+                      maxFontSizeMultiplier={1.3}
                       style={arabicWordStyle([
                         styles.word,
                         state === "upcoming" &&
@@ -231,7 +232,7 @@ export function ReciteMushafView({
               <View style={styles.sectionRow}>
                 <View style={styles.sectionDivider} />
                 <View style={styles.sectionChip}>
-                  <Text style={styles.sectionChipText} allowFontScaling={false}>
+                  <Text style={styles.sectionChipText} maxFontSizeMultiplier={1.3}>
                     {ref.sectionTitle}
                   </Text>
                 </View>
@@ -246,7 +247,7 @@ export function ReciteMushafView({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ legacy: colors, tint, shadow }) => ({
   scroll: { flex: 1 },
   content: {
     paddingTop: 10,
@@ -270,7 +271,7 @@ const styles = StyleSheet.create({
   sectionChipText: {
     fontFamily: fonts.arabic,
     fontSize: 13,
-    color: colors.accent,
+    color: colors.accentText,
     includeFontPadding: false,
   },
   sectionDivider: {
@@ -294,7 +295,7 @@ const styles = StyleSheet.create({
     backgroundColor: tint(7, colors.accent),
     borderWidth: 1.5,
     borderColor: tint(28),
-    ...shadowCard,
+    ...shadow.card,
   },
   waveWrap: {
     position: "absolute",
@@ -323,13 +324,13 @@ const styles = StyleSheet.create({
   badgeNum: {
     fontFamily: fonts.uiBold,
     fontSize: 11.5,
-    color: colors.faint,
+    color: colors.textMuted,
     textAlign: "center",
     includeFontPadding: false,
     fontVariant: ["tabular-nums"],
   },
   badgeNumActive: {
-    color: "#fff",
+    color: colors.onAccent,
   },
   lineTextWrap: {
     flex: 1,
@@ -358,24 +359,24 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   upcomingWord: {
-    color: "rgba(22,33,30,0.8)",
+    color: colors.pending,
   },
   upcomingActiveLineWord: {
-    color: "rgba(22,33,30,0.32)",
+    color: colors.upcoming,
   },
   recitedWord: {
-    color: colors.accent,
+    color: colors.accentText,
   },
   doneLineWord: {
-    color: "rgba(22,33,30,0.42)",
+    color: colors.settled,
   },
   currentWord: {
-    color: colors.accent,
+    color: colors.accentText,
     backgroundColor: tint(10),
     borderRadius: 4,
   },
   mistakeWord: {
-    color: colors.error,
+    color: colors.errorText,
     textDecorationLine: "underline",
     fontFamily: fonts.arabicBold,
   },
@@ -386,15 +387,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   hiddenCurrentWord: {
-    color: colors.accent,
+    color: colors.accentText,
     fontSize: 18,
     backgroundColor: tint(10),
     borderRadius: 4,
   },
   hiddenSlipWord: {
-    color: colors.error,
+    color: colors.errorText,
     fontSize: 18,
     backgroundColor: tint(10, colors.error),
     borderRadius: 4,
   },
-});
+}));

@@ -32,49 +32,64 @@ import {
 } from "../src/lib/recite/audioCapture";
 import { reciteLog } from "../src/lib/reciteLog";
 import { loadDailyPace } from "../src/lib/stats/progressStats";
-import { colors, tint } from "../src/theme/colors";
-import { fonts } from "../src/theme/fonts";
-import { shadowCard } from "../src/theme/shadows";
+import { haptic } from "../src/theme/haptics";
+import { makeStyles, useTheme } from "../src/theme/theme";
+import { scaleCap } from "../src/theme/tokens";
 
 const GOALS = [5, 10, 20];
-
-const SWITCH_TRACK = { false: tint(14, colors.ink), true: colors.accent };
 
 interface RowProps {
   title: string;
   sub?: string;
-  /** Trailing control, value or icon. */
+  /** Trailing value, shown in secondary text and read with the title. */
+  value?: string;
+  /** Trailing control or icon. */
   right?: ReactNode;
+  /**
+   * The row holds its own control (a switch, a segmented control), so the
+   * row is not grouped into one accessibility element.
+   */
+  control?: boolean;
   /** Makes the whole row a button. */
   onPress?: () => void;
   /** The first row of a card has no divider above it. */
   first?: boolean;
 }
 
-function Row({ title, sub, right, onPress, first }: RowProps) {
+function Row({ title, sub, value, right, control, onPress, first }: RowProps) {
+  const s = useStyles();
+  const label = [title, value].filter(Boolean).join(", ");
   const content = (
     <>
-      <View style={styles.rowBody}>
-        <Text style={styles.rowTitle}>{title}</Text>
-        {sub ? <Text style={styles.rowSub}>{sub}</Text> : null}
+      <View style={s.rowBody}>
+        <Text style={s.rowTitle}>{title}</Text>
+        {sub ? <Text style={s.rowSub}>{sub}</Text> : null}
       </View>
+      {value ? <Text style={s.value}>{value}</Text> : null}
       {right}
     </>
   );
 
   if (!onPress) {
     return (
-      <View style={[styles.row, !first && styles.rowDivider]}>{content}</View>
+      <View
+        style={[s.row, !first && s.rowDivider]}
+        accessible={!control}
+        accessibilityLabel={control ? undefined : [label, sub].filter(Boolean).join(", ")}
+      >
+        {content}
+      </View>
     );
   }
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityLabel={[label, sub].filter(Boolean).join(", ")}
       style={({ pressed }) => [
-        styles.row,
-        !first && styles.rowDivider,
-        pressed && styles.rowPressed,
+        s.row,
+        !first && s.rowDivider,
+        pressed && s.rowPressed,
       ]}
     >
       {content}
@@ -83,10 +98,15 @@ function Row({ title, sub, right, onPress, first }: RowProps) {
 }
 
 function Group({ label, children }: { label?: string; children: ReactNode }) {
+  const s = useStyles();
   return (
-    <View style={styles.group}>
-      {label ? <Text style={styles.groupLabel}>{label}</Text> : null}
-      <View style={styles.card}>{children}</View>
+    <View style={s.group}>
+      {label ? (
+        <Text style={s.groupLabel} accessibilityRole="header">
+          {label}
+        </Text>
+      ) : null}
+      <View style={s.card}>{children}</View>
     </View>
   );
 }
@@ -95,6 +115,9 @@ function Group({ label, children }: { label?: string; children: ReactNode }) {
 export default function SettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const t = useTheme();
+  const s = useStyles();
+  const switchTrack = { false: t.c.fillStrong, true: t.c.accent };
 
   // The controls wait for the stored values, so a switch never flips after it
   // has been drawn.
@@ -159,10 +182,11 @@ export default function SettingsScreen() {
 
   const chooseGoal = useCallback(
     (minutes: number) => {
+      if (minutes !== goalMin) haptic.select();
       setGoalMin(minutes);
       save("dailyGoalMin", String(minutes));
     },
-    [save]
+    [save, goalMin]
   );
 
   const toggleHideText = useCallback(
@@ -233,37 +257,38 @@ export default function SettingsScreen() {
   const version = Constants.expoConfig?.version;
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View style={[s.root, { paddingTop: insets.top }]}>
       <ScreenHeader title="Settings" />
       {ready ? (
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[
-            styles.scroll,
-            { paddingBottom: insets.bottom + 40 },
+            s.scroll,
+            { paddingBottom: insets.bottom + t.space.xxxl },
           ]}
         >
           <Group label="Daily pace">
             <Row
               first
+              control
               title="Minutes a day"
               sub={`${minutesToday} of ${goalMin} min done today`}
               right={
-                <View style={styles.seg}>
+                <View style={s.seg} accessibilityRole="radiogroup">
                   {GOALS.map((minutes) => {
                     const selected = goalMin === minutes;
                     return (
                       <Pressable
                         key={minutes}
                         onPress={() => chooseGoal(minutes)}
-                        hitSlop={{ top: 10, bottom: 10 }}
-                        accessibilityRole="button"
+                        accessibilityRole="radio"
                         accessibilityLabel={`${minutes} minutes a day`}
                         accessibilityState={{ selected }}
-                        style={[styles.segBtn, selected && styles.segBtnOn]}
+                        style={[s.segBtn, selected && s.segBtnOn]}
                       >
                         <Text
-                          style={[styles.segText, selected && styles.segTextOn]}
+                          style={[s.segText, selected && s.segTextOn]}
+                          maxFontSizeMultiplier={scaleCap.control}
                         >
                           {minutes}
                         </Text>
@@ -278,27 +303,29 @@ export default function SettingsScreen() {
           <Group label="Reciting">
             <Row
               first
+              control
               title="Hide the text when I start"
               sub="Recite from memory. The eye button shows it again."
               right={
                 <Switch
                   value={hideText}
                   onValueChange={toggleHideText}
-                  trackColor={SWITCH_TRACK}
-                  ios_backgroundColor={SWITCH_TRACK.false}
+                  trackColor={switchTrack}
+                  ios_backgroundColor={switchTrack.false}
                   accessibilityLabel="Hide the text when I start"
                 />
               }
             />
             <Row
+              control
               title="Mark slips as I recite"
               sub="Off: slips wait for the summary at the end."
               right={
                 <Switch
                   value={markSlips}
                   onValueChange={toggleMarkSlips}
-                  trackColor={SWITCH_TRACK}
-                  ios_backgroundColor={SWITCH_TRACK.false}
+                  trackColor={switchTrack}
+                  ios_backgroundColor={switchTrack.false}
                   accessibilityLabel="Mark slips as I recite"
                 />
               }
@@ -310,23 +337,19 @@ export default function SettingsScreen() {
               first
               title="Runs on this phone"
               sub="No account and no internet needed. Your voice is not uploaded."
-              right={<ShieldCheckIcon />}
+              right={<ShieldCheckIcon size={t.size.icon} color={t.c.accent} />}
             />
             <Row
               title="Microphone"
               sub={micSub}
               onPress={onMicPress}
-              right={
-                <Text style={styles.value}>
-                  {mic === "granted" ? "On" : "Off"}
-                </Text>
-              }
+              value={mic === "granted" ? "On" : "Off"}
             />
             <Row
               title="Check listening"
               sub="Play a short test clip to the listener on this phone."
               onPress={() => router.push("/listening-check")}
-              right={<ChevronRightIcon size={15} color={colors.faint} />}
+              right={<ChevronRightIcon size={t.size.iconSm} color={t.c.icon} />}
             />
           </Group>
 
@@ -336,12 +359,12 @@ export default function SettingsScreen() {
               title="Send a recite log"
               sub="Share the last session's log when something looked wrong."
               onPress={() => void sendLog()}
-              right={<ShareIcon />}
+              right={<ShareIcon size={t.size.icon} color={t.c.icon} />}
             />
             <Row
               title="Replay the intro"
               onPress={replayIntro}
-              right={<ChevronRightIcon size={15} color={colors.faint} />}
+              right={<ChevronRightIcon size={t.size.iconSm} color={t.c.icon} />}
             />
           </Group>
 
@@ -351,7 +374,7 @@ export default function SettingsScreen() {
               title="Listening model"
               sub="Tilawa (spliced-clean) by yazinsai, licensed CC BY 4.0. Built on tlog by Tarteel and Quranic Universal Ayahs by QUD Technologies, both CC-BY."
               onPress={() => void Linking.openURL("https://github.com/yazinsai/tilawa")}
-              right={<ChevronRightIcon size={15} color={colors.faint} />}
+              right={<ChevronRightIcon size={t.size.iconSm} color={t.c.icon} />}
             />
             <Row
               title="Runs on ONNX Runtime"
@@ -372,76 +395,56 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg, direction: "ltr" },
-  scroll: { paddingTop: 6 },
-  group: { marginHorizontal: 20, marginBottom: 14 },
+const useStyles = makeStyles((t) => ({
+  root: { flex: 1, backgroundColor: t.c.bg, direction: "ltr" },
+  scroll: { paddingTop: t.space.xs },
+  group: { marginHorizontal: t.space.gutter, marginBottom: t.space.xl },
   groupLabel: {
-    marginHorizontal: 4,
-    marginBottom: 7,
-    fontFamily: fonts.uiBold,
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-    color: colors.textMuted,
+    ...t.type.footnote,
+    fontFamily: t.type.callout.fontFamily,
+    marginHorizontal: t.space.md,
+    marginBottom: t.space.xs,
+    color: t.c.labelSecondary,
   },
   card: {
-    paddingHorizontal: 16,
-    paddingVertical: 2,
-    borderRadius: 20,
-    backgroundColor: colors.card,
-    ...shadowCard,
+    paddingLeft: t.space.md,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surface,
+    ...t.shadow.card,
   },
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    minHeight: 52,
-    paddingVertical: 9,
+    gap: t.space.sm,
+    minHeight: t.size.row,
+    paddingVertical: t.space.xs,
+    paddingRight: t.space.md,
   },
-  rowDivider: { borderTopWidth: 1, borderTopColor: colors.divider },
+  rowDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: t.c.separator,
+  },
   rowPressed: { opacity: 0.55 },
   rowBody: { flex: 1, minWidth: 0 },
-  rowTitle: {
-    fontFamily: fonts.uiSemiBold,
-    fontSize: 14.5,
-    lineHeight: 19,
-    color: colors.ink,
-  },
-  rowSub: {
-    fontFamily: fonts.ui,
-    fontSize: 12.5,
-    lineHeight: 17,
-    color: colors.textMuted,
-  },
-  value: { fontFamily: fonts.uiMedium, fontSize: 13.5, color: colors.textMuted },
+  rowTitle: { ...t.type.body, color: t.c.label },
+  rowSub: { ...t.type.footnote, color: t.c.labelSecondary },
+  value: { ...t.type.body, color: t.c.labelSecondary },
   seg: {
     flexDirection: "row",
-    padding: 3,
-    gap: 3,
-    borderRadius: 12,
-    backgroundColor: tint(5, colors.ink),
+    padding: t.space.xxs,
+    gap: t.space.xxs,
+    borderRadius: t.radius.md,
+    backgroundColor: t.c.fill,
   },
   segBtn: {
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: 9,
+    minHeight: t.size.minTarget,
+    minWidth: t.size.minTarget,
+    paddingHorizontal: t.space.sm,
+    borderRadius: t.radius.sm,
     alignItems: "center",
     justifyContent: "center",
   },
-  segBtnOn: {
-    backgroundColor: colors.card,
-    shadowColor: colors.ink,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.12,
-    shadowRadius: 4,
-    elevation: 1,
-  },
-  segText: {
-    fontFamily: fonts.uiBold,
-    fontSize: 12.5,
-    color: colors.textMuted,
-  },
-  segTextOn: { color: colors.ink },
-});
+  segBtnOn: { backgroundColor: t.c.surfaceRaised, ...t.shadow.card },
+  segText: { ...t.type.callout, color: t.c.labelSecondary },
+  segTextOn: { color: t.c.label },
+}));

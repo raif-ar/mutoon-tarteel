@@ -1,11 +1,10 @@
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import type { SectionRange } from "../lib/content/loader";
 import { reciteParams } from "../lib/recite/session";
-import { colors, tint } from "../theme/colors";
 import { fonts } from "../theme/fonts";
-import { shadowCard } from "../theme/shadows";
+import { makeStyles, useTheme } from "../theme/theme";
 import {
   ChevronRightIcon,
   HeadsetIcon,
@@ -26,6 +25,8 @@ interface SectionSheetProps {
 /** The ways into one section of a matn: recite it, listen to it, or pick a line. */
 export function SectionSheet({ matnId, section, onClose }: SectionSheetProps) {
   const router = useRouter();
+  const t = useTheme();
+  const s = useStyles();
 
   // Each option closes the sheet first, so it is already sliding away when
   // the next screen comes in.
@@ -68,17 +69,17 @@ export function SectionSheet({ matnId, section, onClose }: SectionSheetProps) {
     <BottomSheet visible={section != null} onClose={onClose}>
       {section ? (
         <View>
-          <Text style={styles.title} accessibilityRole="header">
+          <Text style={s.title} accessibilityRole="header">
             {section.title_ar}
           </Text>
-          <Text style={styles.sub}>
+          <Text style={s.sub}>
             Lines {section.from + 1}–{section.to + 1} · {count}{" "}
             {count === 1 ? "line" : "lines"}
           </Text>
 
-          <View style={styles.options}>
+          <View style={s.options}>
             <Option
-              icon={<MicIcon size={18} color={colors.accent} />}
+              icon={<MicIcon size={t.size.iconSm} color={t.c.accentText} />}
               title="Recite this section"
               sub={`From line ${section.from + 1} to line ${
                 section.to + 1
@@ -86,13 +87,13 @@ export function SectionSheet({ matnId, section, onClose }: SectionSheetProps) {
               onPress={recite}
             />
             <Option
-              icon={<HeadsetIcon size={18} />}
+              icon={<HeadsetIcon size={t.size.iconSm} color={t.c.accentText} />}
               title="Listen to it first"
               sub="Hear each line, repeat as often as you like"
               onPress={listen}
             />
             <Option
-              icon={<TextIcon size={18} />}
+              icon={<TextIcon size={t.size.iconSm} color={t.c.accentText} />}
               title="Start from a line"
               sub="Pick the exact line to begin from"
               onPress={pickLine}
@@ -115,67 +116,68 @@ interface OptionProps {
 }
 
 function Option({ icon, title, sub, onPress, chevron = false }: OptionProps) {
+  const t = useTheme();
+  const s = useStyles();
   return (
     <Press onPress={onPress} scale={0.98} accessibilityLabel={`${title}. ${sub}`}>
-      <View style={styles.option}>
-        <View style={styles.optionIcon}>{icon}</View>
-        <View style={styles.optionBody}>
-          <Text style={styles.optionTitle}>{title}</Text>
-          <Text style={styles.optionSub}>{sub}</Text>
+      <View style={s.option}>
+        <View style={s.optionIcon}>{icon}</View>
+        <View style={s.optionBody}>
+          <Text style={s.optionTitle}>{title}</Text>
+          <Text style={s.optionSub}>{sub}</Text>
         </View>
-        {chevron ? <ChevronRightIcon size={15} color={colors.faint} /> : null}
+        {chevron ? <ChevronRightIcon size={15} color={t.c.icon} /> : null}
       </View>
     </Press>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   title: {
-    fontFamily: fonts.arabicBold,
-    fontSize: 22,
-    lineHeight: 37,
-    color: colors.ink,
+    ...t.arabic.verse,
+    fontFamily: t.arabic.display.fontFamily,
+    color: t.c.label,
     textAlign: "center",
     writingDirection: "rtl",
     includeFontPadding: false,
   },
   sub: {
-    fontFamily: fonts.ui,
-    fontSize: 12.5,
-    color: colors.textMuted,
+    ...t.type.footnote,
+    color: t.c.labelSecondary,
     textAlign: "center",
-    marginBottom: 16,
+    marginBottom: t.space.md,
   },
-  options: { gap: 9 },
+  options: { gap: t.space.xs },
+  // Rule 11: a card.
   option: {
     flexDirection: "row",
     direction: "ltr",
     alignItems: "center",
-    gap: 13,
-    paddingVertical: 14,
-    paddingHorizontal: 15,
-    borderRadius: 20,
-    backgroundColor: colors.card,
-    ...shadowCard,
+    gap: t.space.sm,
+    minHeight: t.size.row,
+    paddingVertical: t.space.sm,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surface,
+    ...t.shadow.card,
   },
   optionIcon: {
     width: 38,
     height: 38,
-    borderRadius: 12,
+    borderRadius: t.radius.md,
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: tint(10),
+    backgroundColor: t.c.accentFill,
   },
   optionBody: { flex: 1, minWidth: 0 },
   optionTitle: {
+    ...t.type.subhead,
     fontFamily: fonts.uiBold,
-    fontSize: 14.5,
-    color: colors.ink,
+    color: t.c.label,
   },
   optionSub: {
-    fontFamily: fonts.ui,
-    fontSize: 12.5,
-    color: colors.textMuted,
+    ...t.type.footnote,
+    color: t.c.labelSecondary,
   },
-});
+}));

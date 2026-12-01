@@ -1,11 +1,23 @@
-import { StyleSheet, Text, View } from "react-native";
-import type { MatnListItem } from "../lib/content/matnMeta";
-import { colors } from "../theme/colors";
+import { Text, View } from "react-native";
+import type { MatnCategory, MatnListItem } from "../lib/content/matnMeta";
 import { fonts } from "../theme/fonts";
-import { shadowCard } from "../theme/shadows";
+import { makeStyles, useTheme } from "../theme/theme";
+import { alpha, scaleCap, type ColorTokens } from "../theme/tokens";
 import { ChevronRightIcon } from "./MutoonIcons";
 import { Press } from "./ui/Press";
 import { Ring } from "./ui/Ring";
+
+/** A matn category's key in `t.c.category` / `t.c.categoryText`. */
+export function categoryKey(category: MatnCategory): keyof ColorTokens["category"] {
+  switch (category) {
+    case "Aqeedah":
+      return "aqeedah";
+    case "Hadith":
+      return "hadith";
+    default:
+      return "tajweed";
+  }
+}
 
 interface MatnCardProps {
   matn: MatnListItem;
@@ -13,94 +25,102 @@ interface MatnCardProps {
   onPress: () => void;
 }
 
-/** Library list card — icon tile, title/author, progress ring once started. */
+/** Library list card: icon tile, title/author, progress ring once started. */
 export function MatnCard({ matn, progressLines, onPress }: MatnCardProps) {
+  const t = useTheme();
+  const s = useStyles();
+  const key = categoryKey(matn.category);
+  const fillColor = t.c.category[key];
+  const textColor = t.c.categoryText[key];
   const pct =
     matn.totalLines > 0
       ? Math.min(100, (progressLines / matn.totalLines) * 100)
       : 0;
+  const started = progressLines > 0;
+  const label = started
+    ? `${matn.title}, ${progressLines} of ${matn.totalLines} lines, ${Math.round(pct)}%`
+    : `${matn.title}, ${matn.author}, ${matn.totalLines} lines`;
 
   return (
-    <Press onPress={onPress} scale={0.98}>
-      <View style={styles.card}>
-        <View
-          style={[styles.icon, { backgroundColor: `${matn.accentColor}0F` }]}
-        >
+    <Press onPress={onPress} scale={0.98} accessibilityLabel={label}>
+      <View style={s.card}>
+        <View style={[s.icon, { backgroundColor: alpha(fillColor, 8) }]}>
           <Text
-            style={[styles.iconLetter, { color: matn.accentColor }]}
-            allowFontScaling={false}
+            style={[s.iconLetter, { color: textColor }]}
+            maxFontSizeMultiplier={scaleCap.control}
           >
             {matn.titleAr.charAt(0)}
           </Text>
         </View>
 
-        <View style={styles.body}>
-          <Text style={styles.title} numberOfLines={1}>
+        <View style={s.body}>
+          <Text style={s.title} numberOfLines={1}>
             {matn.title}
           </Text>
-          <Text style={styles.sub} numberOfLines={1}>
+          <Text style={s.sub} numberOfLines={1}>
             {matn.author} · {matn.totalLines} lines
           </Text>
         </View>
 
-        {progressLines > 0 ? (
-          <Ring size={36} stroke={3.5} pct={pct} color={matn.accentColor}>
+        {started ? (
+          <Ring size={40} stroke={3.5} pct={pct} color={fillColor}>
             <Text
-              style={[styles.ringPct, { color: matn.accentColor }]}
-              allowFontScaling={false}
+              style={[s.ringPct, { color: textColor }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={scaleCap.control}
             >
               {Math.round(pct)}%
             </Text>
           </Ring>
         ) : (
-          <ChevronRightIcon size={15} color={colors.faint} />
+          <ChevronRightIcon size={t.size.iconSm} color={t.c.icon} />
         )}
       </View>
     </Press>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   card: {
     flexDirection: "row",
     direction: "ltr",
     alignItems: "center",
-    gap: 13,
-    paddingVertical: 14,
-    paddingHorizontal: 15,
-    borderRadius: 20,
-    backgroundColor: colors.card,
-    ...shadowCard,
+    gap: t.space.sm,
+    minHeight: t.size.row,
+    paddingVertical: t.space.sm,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surface,
+    ...t.shadow.card,
   },
   icon: {
     width: 46,
     height: 46,
-    borderRadius: 14,
+    borderRadius: t.radius.md,
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
   },
   iconLetter: {
+    ...t.arabic.line,
     fontFamily: fonts.arabicBold,
-    fontSize: 21,
     includeFontPadding: false,
   },
   body: { flex: 1, minWidth: 0 },
   title: {
+    ...t.type.headline,
     fontFamily: fonts.uiBold,
-    fontSize: 15.5,
-    color: colors.ink,
-    letterSpacing: -0.2,
+    color: t.c.label,
   },
   sub: {
-    fontFamily: fonts.ui,
-    fontSize: 12.5,
-    color: colors.textMuted,
-    marginTop: 2,
+    ...t.type.footnote,
+    color: t.c.labelSecondary,
   },
   ringPct: {
+    ...t.type.caption2,
     fontFamily: fonts.uiBold,
-    fontSize: 9.5,
     fontVariant: ["tabular-nums"],
   },
-});
+}));

@@ -5,10 +5,11 @@ import {
   type TextProps,
   type TextStyle,
 } from "react-native";
-import { colors } from "../theme/colors";
-import { fonts } from "../theme/fonts";
+import { makeStyles } from "../theme/theme";
+import { arabic } from "../theme/tokens";
 
 interface ArabicTextProps extends TextProps {
+  /** title → display 30, verse → verse 23, line and body → line 19. */
   size?: "body" | "line" | "title" | "verse";
   muted?: boolean;
   inline?: boolean;
@@ -21,71 +22,63 @@ export function ArabicText({
   style,
   ...rest
 }: ArabicTextProps) {
+  const s = useStyles();
   return (
     <Text
       {...rest}
       style={[
-        styles.base,
-        size === "title" && styles.title,
-        size === "verse" && styles.verse,
-        size === "line" && styles.line,
-        size === "body" && styles.body,
-        muted && styles.muted,
-        !inline && styles.block,
+        base.text,
+        size === "title" && base.title,
+        size === "verse" && base.verse,
+        (size === "line" || size === "body") && base.line,
+        muted ? s.muted : s.label,
+        !inline && base.block,
         style,
       ]}
     />
   );
 }
 
-/** Block / parent line — sets RTL paragraph direction. */
+/**
+ * Block / parent line — sets RTL paragraph direction. No colour: callers set
+ * it, so the helper works outside a component (e.g. inside a `.map`).
+ */
 export function arabicLineStyle(
   extra?: StyleProp<TextStyle>
 ): StyleProp<TextStyle> {
   return [
-    styles.base,
-    styles.verse,
+    base.text,
+    base.verse,
     { textAlign: "right" as const, writingDirection: "rtl" as const },
     extra,
   ];
 }
 
-/** Inline word spans inside an RTL parent Text — omit writingDirection to avoid bidi fights. */
+/** Inline word spans inside an RTL parent Text — omit writingDirection to avoid bidi fights. No colour. */
 export function arabicWordStyle(
   extra?: StyleProp<TextStyle>
 ): StyleProp<TextStyle> {
-  return [styles.verse, extra];
+  return [base.verse, extra];
 }
 
-const styles = StyleSheet.create({
-  base: {
-    color: colors.text,
+/** Appearance-independent styles: font, size, direction. */
+const base = StyleSheet.create({
+  text: {
+    ...arabic.line,
     textAlign: "right",
     writingDirection: "rtl",
-    fontFamily: fonts.arabic,
     includeFontPadding: false,
   },
   block: {
     width: "100%",
     alignSelf: "stretch",
   },
-  title: {
-    fontSize: 28,
-    lineHeight: 44,
-  },
-  verse: {
-    fontSize: 23,
-    lineHeight: 40,
-  },
-  line: {
-    fontSize: 22,
-    lineHeight: 38,
-  },
-  body: {
-    fontSize: 17,
-    lineHeight: 30,
-  },
-  muted: {
-    color: colors.textMuted,
-  },
+  title: { ...arabic.display },
+  verse: { ...arabic.verse },
+  line: { ...arabic.line },
 });
+
+const useStyles = makeStyles((t) => ({
+  label: { color: t.c.label },
+  muted: { color: t.c.labelSecondary },
+}));

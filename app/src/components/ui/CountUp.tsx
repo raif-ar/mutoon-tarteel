@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Text, type StyleProp, type TextStyle } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 
 interface CountUpProps {
   to: number;
@@ -8,9 +9,13 @@ interface CountUpProps {
   delay?: number;
   suffix?: string;
   style?: StyleProp<TextStyle>;
+  maxFontSizeMultiplier?: number;
 }
 
-/** Number that eases up from 0 on mount (ease-out-expo) — the redesign's M2CountUp. */
+/**
+ * Number that eases up from 0 on mount (ease-out-expo). Under Reduce Motion it
+ * shows the final value at once.
+ */
 export function CountUp({
   to,
   decimals = 0,
@@ -18,18 +23,24 @@ export function CountUp({
   delay = 0,
   suffix = "",
   style,
+  maxFontSizeMultiplier,
 }: CountUpProps) {
-  const [value, setValue] = useState(0);
+  const reduceMotion = useReducedMotion();
+  const [value, setValue] = useState(reduceMotion ? to : 0);
   const raf = useRef<number | null>(null);
 
   useEffect(() => {
+    if (reduceMotion) {
+      setValue(to);
+      return;
+    }
     let start: number | undefined;
     const tick = (ts: number) => {
       if (start === undefined) start = ts;
-      const t = Math.min((ts - start) / duration, 1);
-      const eased = t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+      const p = Math.min((ts - start) / duration, 1);
+      const eased = p === 1 ? 1 : 1 - Math.pow(2, -10 * p);
       setValue(to * eased);
-      if (t < 1) raf.current = requestAnimationFrame(tick);
+      if (p < 1) raf.current = requestAnimationFrame(tick);
     };
     const dt = setTimeout(() => {
       raf.current = requestAnimationFrame(tick);
@@ -38,10 +49,13 @@ export function CountUp({
       clearTimeout(dt);
       if (raf.current != null) cancelAnimationFrame(raf.current);
     };
-  }, [to, duration, delay]);
+  }, [to, duration, delay, reduceMotion]);
 
   return (
-    <Text style={[{ fontVariant: ["tabular-nums"] }, style]}>
+    <Text
+      style={[{ fontVariant: ["tabular-nums"] }, style]}
+      maxFontSizeMultiplier={maxFontSizeMultiplier}
+    >
       {value.toFixed(decimals)}
       {suffix}
     </Text>
