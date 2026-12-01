@@ -220,7 +220,15 @@ export class ReciteEngine {
         for (const t of rest) this.heardSinceLog += t.p;
         this.recording?.addPhonemes(rest.map((t) => t.p).join(""));
         this.apply(aligner.push(rest, listener.frames));
-        this.apply(aligner.finish(listener.frames));
+        const final = aligner.finish(listener.frames);
+        this.apply(final);
+        // The look-ahead may have lit words the real decode then did not reach. They have no verdict,
+        // so they go back to unlit: only judged words may count as recited (and resume from there).
+        if (this.state.wordCursor > final.cursor) {
+          reciteLog.cursor("unlit", { from: this.state.wordCursor, to: final.cursor });
+          for (let i = final.cursor; i < this.state.wordCursor; i++) this.shownAtMs.delete(i);
+          this.state = { ...this.state, wordCursor: final.cursor, ...this.position(final.cursor) };
+        }
       } catch (e) {
         reciteLog.error("listen.drain", { message: e instanceof Error ? e.message : String(e) });
       }
