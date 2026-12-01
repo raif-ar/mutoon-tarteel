@@ -1,8 +1,7 @@
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { colors } from "../../theme/colors";
-import { fonts } from "../../theme/fonts";
+import { Pressable, Text, View } from "react-native";
+import { makeStyles, useTheme } from "../../theme/theme";
 import { ChevronLeftIcon } from "../MutoonIcons";
 
 interface ScreenHeaderProps {
@@ -15,90 +14,73 @@ interface ScreenHeaderProps {
   subtitle?: ReactNode;
   /** Defaults to going back one screen. */
   onBack?: () => void;
-  /** Trailing slot, e.g. a small icon button. */
+  /** Trailing slot, e.g. a small icon button. Keep it 44 wide. */
   right?: ReactNode;
 }
 
 /**
- * Header row of a pushed screen: back chevron, centered title and subtitle,
- * optional trailing slot. The screen root still owns the top safe-area padding.
+ * Header row of a pushed screen, laid out like an iOS navigation bar: a 44pt
+ * back button tinted with the accent, a centered headline title and an
+ * optional trailing control. The screen root still owns the top safe area.
  */
-export function ScreenHeader({
-  title,
-  subtitle,
-  onBack,
-  right,
-}: ScreenHeaderProps) {
+export function ScreenHeader({ title, subtitle, onBack, right }: ScreenHeaderProps) {
   const router = useRouter();
-  const hasSubtitle =
-    subtitle != null && subtitle !== false && subtitle !== "";
+  const t = useTheme();
+  const s = useStyles();
+  const hasSubtitle = subtitle != null && subtitle !== false && subtitle !== "";
 
   return (
-    <View style={styles.row}>
+    <View style={s.row}>
       <Pressable
-        style={styles.side}
+        style={({ pressed }) => [s.side, pressed && s.pressed]}
         onPress={onBack ?? (() => router.back())}
-        hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel="Back"
       >
-        <ChevronLeftIcon />
+        <ChevronLeftIcon size={t.size.icon} color={t.c.accentText} />
       </Pressable>
-      <View style={styles.center}>
+      <View style={s.center}>
         {title ? (
-          <Text
-            style={styles.title}
-            numberOfLines={1}
-            accessibilityRole="header"
-          >
+          <Text style={s.title} numberOfLines={1} accessibilityRole="header">
             {title}
           </Text>
         ) : null}
         {hasSubtitle ? (
-          <Text style={styles.subtitle} numberOfLines={1}>
+          <Text style={s.subtitle} numberOfLines={1}>
             {subtitle}
           </Text>
         ) : null}
       </View>
       {/* Same width as the back button even when empty, so the title stays centered. */}
-      <View style={styles.side}>{right}</View>
+      <View style={s.side}>{right}</View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   row: {
     flexDirection: "row",
     direction: "ltr",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingTop: 2,
-    paddingBottom: 10,
-    gap: 8,
+    paddingHorizontal: t.space.xs,
+    paddingBottom: t.space.xs,
+    gap: t.space.xxs,
+    minHeight: t.size.minTarget,
   },
   side: {
-    minWidth: 34,
-    height: 34,
+    minWidth: t.size.minTarget,
+    height: t.size.minTarget,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
-  center: {
-    flex: 1,
-    minWidth: 0,
-    alignItems: "center",
-  },
-  title: {
-    fontFamily: fonts.uiBold,
-    fontSize: 19,
-    color: colors.text,
-    textAlign: "center",
-  },
+  pressed: { opacity: 0.5 },
+  center: { flex: 1, minWidth: 0, alignItems: "center" },
+  title: { ...t.type.headline, color: t.c.label, textAlign: "center" },
   subtitle: {
-    fontFamily: fonts.ui,
-    fontSize: 12,
-    color: colors.textMuted,
-    marginTop: 2,
+    ...t.type.caption,
+    fontFamily: t.type.footnote.fontFamily,
+    color: t.c.labelSecondary,
     textAlign: "center",
   },
-});
+}));
