@@ -1,3 +1,4 @@
+import { Amiri_400Regular, Amiri_700Bold } from "@expo-google-fonts/amiri";
 import { Gabarito_800ExtraBold } from "@expo-google-fonts/gabarito";
 import {
   NotoNaskhArabic_400Regular,
@@ -19,6 +20,8 @@ export default function RootLayout() {
     NotoNaskhArabic_400Regular,
     NotoNaskhArabic_700Bold,
     Gabarito_800ExtraBold,
+    Amiri_400Regular,
+    Amiri_700Bold,
   });
 
   useEffect(() => {

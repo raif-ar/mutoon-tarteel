@@ -1,12 +1,12 @@
 import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { Ring } from "../../../src/components/ui/Ring";
-import { getMatn, getSectionRanges, listMatns } from "../../../src/lib/content/loader";
+import { flattenLines, getMatn, getSectionRanges, listMatns } from "../../../src/lib/content/loader";
 import { toMatnListItem, type MatnListItem } from "../../../src/lib/content/matnMeta";
 import {
   getBestStreak,
   getMatnProgressMap,
+  getDailyActivity,
   getPracticeStreak,
   listRecentSessions,
   listSlips,
@@ -22,7 +22,16 @@ import {
 } from "../../../src/lib/stats/progressStats";
 import { haptic } from "../../../src/theme/haptics";
 import { makeStyles, useTheme } from "../../../src/theme/theme";
-import { Button, ListRow, ListSection, Symbol } from "../../../src/ui";
+import {
+  ArabicLine,
+  Button,
+  Hero,
+  ListRow,
+  ListSection,
+  MatnCover,
+  Rings,
+  Symbol,
+} from "../../../src/ui";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -35,6 +44,8 @@ export default function TodayScreen() {
   const [pace, setPace] = useState<DailyPace | null>(null);
   const [streak, setStreak] = useState<{ days: number; best: number } | null>(null);
   const [slips, setSlips] = useState<SlipRow[]>([]);
+  const [week, setWeek] = useState<number[]>([]);
+  const [progress, setProgress] = useState<Record<string, number>>({});
   // The matn Up next continues, with its coverage; set together so the block
   // never shows one matn with another's progress.
   const [next, setNext] = useState<{ matn: MatnListItem; coverage: MatnCoverage } | null>(null);
@@ -48,6 +59,8 @@ export default function TodayScreen() {
         ([days, best]) => live && setStreak({ days, best }),
       );
       void listSlips().then((rows) => live && setSlips(rows));
+      void getDailyActivity(7).then((d) => live && setWeek(d));
+      void getMatnProgressMap().then((m) => live && setProgress(m));
       void Promise.all([listRecentSessions(1), getMatnProgressMap()])
         .then(async ([rows, progress]) => {
           // The last session's matn (it may no longer be bundled), else the
@@ -105,6 +118,22 @@ export default function TodayScreen() {
   };
 
   const minutesLeft = pace ? Math.max(0, pace.goalMin - pace.minutesToday) : 0;
+  const daysThisWeek = week.filter((d) => d > 0).length;
+
+  // The line you are about to learn, shown in full on the Hero.
+  const portion = useMemo(() => {
+    if (!next) return null;
+    const doc = getMatn(next.matn.id);
+    const lines = flattenLines(doc);
+    const ref = lines[startLine];
+    const section = getSectionRanges(doc).find((r) => startLine >= r.from && startLine <= r.to);
+    return ref ? { text: ref.line.text_ar, section: section?.title_ar ?? "" } : null;
+  }, [next, startLine]);
+
+  const greeting = (() => {
+    const h = new Date().getHours();
+    return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  })();
 
   return (
     <>
@@ -119,63 +148,74 @@ export default function TodayScreen() {
               accessibilityLabel="Settings"
               hitSlop={4}
             >
-              <Symbol name="gearshape" size={22} color={t.c.accent} />
+              <Symbol name="gearshape" size={22} color={t.c.accentText} />
             </Pressable>
           ),
         }}
       />
-      <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic">
-        {next ? (
-          <View style={s.block}>
-            <View style={s.blockHead}>
-              <View style={s.blockText}>
-                <Text style={s.blockTitle} numberOfLines={2}>
-                  {next.matn.title}
-                </Text>
-                <Text style={s.blockSub} numberOfLines={2}>
-                  {`Line ${startLine + 1} of ${next.matn.totalLines} · ${next.matn.author}`}
-                </Text>
-              </View>
-              <Ring size={44} stroke={5} pct={pct} accessibilityLabel={`${next.matn.title} progress`} />
+      <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={s.content}>
+        <Text style={s.greeting}>{greeting}</Text>
+
+        {next && portion ? (
+          <Hero>
+            <Text style={s.kicker}>
+              {started ? "Your next line" : "Begin here"} · {next.matn.title}
+            </Text>
+            <ArabicLine size="hero" onHero>
+              {portion.text}
+            </ArabicLine>
+            <Text style={s.heroMeta}>
+              Line {startLine + 1} of {next.matn.totalLines}
+              {portion.section ? ` · ${portion.section}` : ""}
+            </Text>
+            <View style={s.heroActions}>
+              <Button
+                title={started ? "Continue reciting" : "Start reciting"}
+                icon="mic.fill"
+                variant="hero"
+                onPress={continueReciting}
+              />
+              <Button title="Listen first" icon="headphones" variant="heroTinted" onPress={listenFirst} />
             </View>
-            <Button
-              title={started ? "Continue reciting" : "Start reciting"}
-              icon="mic.fill"
-              onPress={continueReciting}
-              accessibilityLabel={`${started ? "Continue" : "Start"} reciting ${next.matn.title} from line ${startLine + 1}`}
-            />
-            <Button title="Listen first" variant="tinted" size="medium" onPress={listenFirst} />
-          </View>
+          </Hero>
         ) : null}
 
-        {pace || streak ? (
-          <ListSection header="Today's pace">
-            {pace ? (
-              <ListRow
-                title={`${pace.minutesToday} of ${pace.goalMin} min`}
-                subtitle={minutesLeft > 0 ? `${minutesLeft} min to go` : "Pace reached"}
-                leading={<Ring size={30} stroke={4} pct={pace.fraction * 100} />}
-                accessibilityLabel={`${pace.minutesToday} of ${pace.goalMin} minutes today, ${
-                  minutesLeft > 0 ? `${minutesLeft} minutes to go` : "pace reached"
-                }`}
-              />
-            ) : null}
-            {streak ? (
-              <ListRow
-                title={`${streak.days}-day streak`}
-                subtitle={`Best ${streak.best}`}
-                icon="flame.fill"
-                iconColor={t.c.streak}
-                accessibilityLabel={`${streak.days}-day streak, best ${streak.best}`}
-              />
-            ) : null}
-          </ListSection>
-        ) : null}
+        <ListSection header="At a glance" style={s.sectionGap}>
+          <View style={s.ringsRow}>
+            <Rings
+              rings={[
+                {
+                  value: pace?.fraction ?? 0,
+                  color: t.c.accent,
+                  textColor: t.c.accentText,
+                  label: "Pace",
+                  detail: pace ? `${pace.minutesToday} of ${pace.goalMin} min` : "–",
+                },
+                {
+                  value: daysThisWeek / 7,
+                  color: t.c.gold,
+                  textColor: t.c.goldText,
+                  label: "This week",
+                  detail: `${daysThisWeek} of 7 days`,
+                },
+              ]}
+            />
+          </View>
+          {streak ? (
+            <ListRow
+              title={plural(streak.days, "day") + " in a row"}
+              subtitle={minutesLeft > 0 ? `${minutesLeft} min to keep it going today` : "Today's pace reached"}
+              icon="flame.fill"
+              iconColor={t.c.streak}
+              value={streak.best > streak.days ? `Best ${streak.best}` : undefined}
+            />
+          ) : null}
+        </ListSection>
 
         {review ? (
-          <ListSection header="Review">
+          <ListSection header="To review">
             <ListRow
-              title={`${plural(review.words, "word")} to review`}
+              title={plural(review.words, "word") + " to polish"}
               subtitle={`${plural(review.lines, "line")} · ${review.matnTitle}`}
               icon="arrow.uturn.backward"
               iconColor={t.c.danger}
@@ -183,6 +223,21 @@ export default function TodayScreen() {
             />
           </ListSection>
         ) : null}
+
+        <Text style={s.shelfTitle}>Your mutoon</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.shelf}>
+          {matns.map((m) => (
+            <View key={m.id} style={s.shelfItem}>
+              <MatnCover
+                titleAr={m.titleAr}
+                title={m.title}
+                kind={m.category.toLowerCase() as "tajweed" | "aqeedah" | "hadith"}
+                progress={m.totalLines ? Math.min(1, (progress[m.id] ?? 0) / m.totalLines) : 0}
+                onPress={() => router.push({ pathname: "/library/[id]", params: { id: m.id } })}
+              />
+            </View>
+          ))}
+        </ScrollView>
       </ScrollView>
     </>
   );
@@ -190,24 +245,26 @@ export default function TodayScreen() {
 
 const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.c.bg },
-  gear: {
-    width: t.size.iconButton,
-    height: t.size.iconButton,
-    alignItems: "center",
-    justifyContent: "center",
+  content: { paddingBottom: t.space.xxxl * 2 },
+  greeting: {
+    ...t.type.subhead,
+    color: t.c.labelSecondary,
+    marginHorizontal: t.space.lg,
+    marginBottom: t.space.sm,
   },
-  pressed: { opacity: 0.6 },
-  // Styled exactly like a ListSection group.
-  block: {
-    backgroundColor: t.c.surface,
-    borderRadius: t.radius.lg,
-    marginHorizontal: t.space.md,
-    marginBottom: t.space.xl,
-    padding: t.space.md,
-    gap: t.space.sm,
+  gear: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  pressed: { opacity: 0.5 },
+  kicker: { ...t.type.footnote, fontWeight: t.weight.semibold, color: t.c.gold },
+  heroMeta: { ...t.type.footnote, color: t.c.onHeroSecondary, textAlign: "center" },
+  heroActions: { gap: t.space.xs, marginTop: t.space.xs },
+  sectionGap: { marginTop: t.space.xl },
+  ringsRow: { padding: t.space.md },
+  shelfTitle: {
+    ...t.type.title3,
+    color: t.c.label,
+    marginHorizontal: t.space.lg,
+    marginBottom: t.space.sm,
   },
-  blockHead: { flexDirection: "row", alignItems: "center", gap: t.space.sm, marginBottom: t.space.xxs },
-  blockText: { flex: 1, minWidth: 0 },
-  blockTitle: { ...t.type.title3, color: t.c.label },
-  blockSub: { ...t.type.subhead, color: t.c.labelSecondary, marginTop: 2 },
+  shelf: { paddingHorizontal: t.space.md, gap: t.space.sm },
+  shelfItem: { width: 132 },
 }));

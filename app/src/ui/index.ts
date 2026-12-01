@@ -5,3 +5,8 @@ export { Stat, StatRow } from "./Stat";
 export { Symbol } from "./Symbol";
 export { Segmented } from "./Segmented";
 export { LineBadge, VerseRow } from "./VerseRow";
+export { ArabicLine } from "./ArabicLine";
+export { Hero } from "./Hero";
+export { MatnCover, type CoverKind } from "./MatnCover";
+export { Orb } from "./Orb";
+export { Rings, type RingValue } from "./Rings";

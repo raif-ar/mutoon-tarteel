@@ -15,19 +15,25 @@ import { fonts } from "./fonts";
  * reference these.
  */
 export const palette = {
-  teal600: "#0B7F72", // tint and filled buttons; white text on it 4.89:1
-  teal700: "#0A7A6E", // teal as text: 4.68:1 on the grouped background
-  teal400: "#23B3A2", // dark-mode tint, under dark text 6.55:1
-  teal300: "#4CC9B8", // dark-mode teal as text: 8.39:1
-  teal950: "#04201C",
-  black: "#000000",
+  teal600: "#12806F", // emerald tint and filled buttons; white text on it 4.84:1
+  teal700: "#0F6B5D", // emerald as text: 5.9:1 on the background
+  teal400: "#3CC2A8", // dark-mode tint, under dark text 7.71:1
+  teal300: "#3CC2A8", // dark-mode emerald as text: 7.61:1
+  teal950: "#062019",
+  black: "#0B1F1C", // ink
+  night: "#071412", // dark page
+  emerald800: "#0F4C43", // hero top
+  emerald950: "#0B2B26", // hero bottom
+  gold400: "#D8B76E", // illumination: on the hero 5.11:1
+  gold700: "#7E5F1F", // gold as text on white 5.93:1
+  heroMist: "#CFE3DD", // secondary text on the hero 7.35:1
   white: "#FFFFFF",
-  gray6: "#F2F2F7", // systemGroupedBackground
-  gray600: "#6C6C70", // secondary text: 4.69:1 on gray6
+  gray6: "#F4F6F5", // page (a cool, faintly green white)
+  gray600: "#5B6B67", // secondary text: 5.17:1 on gray6
   gray500: "#8E8E93", // systemGray: icons only (3.26:1 on white)
-  gray300: "#AEAEB2", // dark secondary text: 7.69:1 on a dark card
-  dark1: "#1C1C1E", // secondarySystemGroupedBackground (dark)
-  dark2: "#2C2C2E", // tertiary (dark)
+  gray300: "#9DB2AC", // dark secondary text: 7.55:1 on a dark card
+  dark1: "#0F201D", // dark surface (ink)
+  dark2: "#16302B", // dark raised surface
   red500: "#D94545",
   red600: "#C23434", // red as text: 5.48:1
   red300: "#FF6B6B",
@@ -38,7 +44,7 @@ export const palette = {
   blue600: "#2F5FC4",
   blue300: "#6E9BF0",
   gold500: "#C4861A",
-  gold700: "#8F6212",
+  hadith700: "#8F6212",
   gold300: "#E0B25C",
 } as const;
 
@@ -77,6 +83,14 @@ export interface ColorTokens {
   barBorder: string;
   category: { tajweed: string; aqeedah: string; hadith: string };
   categoryText: { tajweed: string; aqeedah: string; hadith: string };
+  /** Illumination gold: ornament, milestones, the current word. */
+  gold: string;
+  goldText: string;
+  /** The hero panel (the same deep emerald in both appearances). */
+  heroTop: string;
+  heroBottom: string;
+  onHero: string;
+  onHeroSecondary: string;
   shadow: string;
   shadowOpacity: number;
   statusBar: "dark-content" | "light-content";
@@ -113,21 +127,27 @@ export const light: ColorTokens = {
   bar: "rgba(249,249,249,0.94)",
   barBorder: "rgba(0,0,0,0.08)",
   category: { tajweed: palette.teal600, aqeedah: palette.blue500, hadith: palette.gold500 },
-  categoryText: { tajweed: palette.teal700, aqeedah: palette.blue600, hadith: palette.gold700 },
+  categoryText: { tajweed: palette.teal700, aqeedah: palette.blue600, hadith: palette.hadith700 },
+  gold: palette.gold400,
+  goldText: palette.gold700,
+  heroTop: palette.emerald800,
+  heroBottom: palette.emerald950,
+  onHero: palette.white,
+  onHeroSecondary: palette.heroMist,
   shadow: palette.black,
-  shadowOpacity: 0,
+  shadowOpacity: 1,
   statusBar: "dark-content",
   blurTint: "light",
 };
 
 export const dark: ColorTokens = {
-  bg: palette.black,
+  bg: palette.night,
   surface: palette.dark1,
   surfaceRaised: palette.dark2,
   fill: "rgba(120,120,128,0.24)",
   fillStrong: "rgba(120,120,128,0.36)",
   separator: "rgba(84,84,88,0.6)",
-  label: palette.white,
+  label: "#EEF4F2",
   labelSecondary: palette.gray300,
   icon: palette.gray500,
   accent: palette.teal400,
@@ -146,6 +166,12 @@ export const dark: ColorTokens = {
   barBorder: "rgba(255,255,255,0.1)",
   category: { tajweed: palette.teal400, aqeedah: palette.blue300, hadith: palette.gold300 },
   categoryText: { tajweed: palette.teal300, aqeedah: palette.blue300, hadith: palette.gold300 },
+  gold: palette.gold400,
+  goldText: palette.gold400,
+  heroTop: palette.emerald800,
+  heroBottom: palette.emerald950,
+  onHero: palette.white,
+  onHeroSecondary: palette.heroMist,
   shadow: palette.black,
   shadowOpacity: 0,
   statusBar: "light-content",
@@ -198,7 +224,9 @@ const ar = (fontFamily: string, fontSize: number, lineHeight: number): TextStyle
 });
 
 export const arabic = {
-  display: ar(fonts.arabicBold, 30, 50),
+  /** The matn itself, large: Amiri, a classical naskh. */
+  hero: ar(fonts.quran, 34, 68),
+  display: ar(fonts.quranBold, 30, 54),
   verse: ar(fonts.arabic, 23, 40),
   line: ar(fonts.arabic, 19, 34),
   row: ar(fonts.arabicBold, 17, 29),

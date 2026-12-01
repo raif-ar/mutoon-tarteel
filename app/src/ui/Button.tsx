@@ -10,8 +10,9 @@ interface ButtonProps {
   /**
    * "filled": the screen's one most likely action (accent fill).
    * "tinted": a second action (accent wash). "plain": text only.
+   * "hero" / "heroTinted": the same two, on a Hero.
    */
-  variant?: "filled" | "tinted" | "plain";
+  variant?: "filled" | "tinted" | "plain" | "hero" | "heroTinted";
   size?: "large" | "medium";
   icon?: SFSymbol;
   disabled?: boolean;
@@ -35,7 +36,11 @@ export function Button({
   const t = useTheme();
   const s = useStyles();
   const fg =
-    variant === "filled"
+    variant === "hero"
+      ? t.c.heroBottom
+      : variant === "heroTinted"
+        ? t.c.onHero
+        : variant === "filled"
       ? t.c.onAccent
       : destructive
         ? t.c.dangerText
@@ -52,6 +57,8 @@ export function Button({
         size === "large" ? s.large : s.medium,
         variant === "filled" && (destructive ? s.filledDanger : s.filled),
         variant === "tinted" && (destructive ? s.tintedDanger : s.tinted),
+        variant === "hero" && s.hero,
+        variant === "heroTinted" && s.heroTinted,
         pressed && s.pressed,
         disabled && s.disabled,
         style,
@@ -86,6 +93,9 @@ const useStyles = makeStyles((t) => ({
   filledDanger: { backgroundColor: t.c.danger },
   tinted: { backgroundColor: t.c.accentFill },
   tintedDanger: { backgroundColor: t.c.dangerFill },
+  /** On a Hero: the main action is white, the second a frosted wash. */
+  hero: { backgroundColor: t.c.onHero },
+  heroTinted: { backgroundColor: "rgba(255,255,255,0.16)" },
   pressed: { opacity: 0.7 },
   disabled: { opacity: 0.4 },
   inner: { flexDirection: "row", alignItems: "center", gap: t.space.xs },
