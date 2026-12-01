@@ -1,4 +1,28 @@
-# Mutoon design system (v2, native-first)
+# Mutoon design system (v3, new app)
+
+Raif's principles, in order: **user first, Apple's guidelines, consistency
+across everything, the same components everywhere.**
+
+## Identity (v3)
+
+- Deep emerald and illuminated gold: the Hero panel (`src/ui/Hero.tsx`) is the
+  one dark block per screen and holds the screen's single main thing. Gold
+  (`t.c.gold`, text `t.c.goldText`) marks illumination: the Hero's kicker,
+  milestones, the current word, cover titles and frames.
+- The matn is the star: Arabic is set in **Amiri** through `ArabicLine`
+  (`hero` 34 for the line you're on, `display` for titles, `line` in lists).
+- A matn is always shown as a `MatnCover` (a bound book in its subject's
+  colour) when it appears as an object; as a `ListRow` only inside lists.
+- Progress for "today" is `Rings` (pace + this week). Record and play are the
+  `Orb`. Floating controls sit on `GlassBar`.
+- Signature pieces, used everywhere they apply and nowhere restyled:
+  `Hero`, `ArabicLine`, `MatnCover`, `Rings`, `Orb`, plus the v2 pieces below.
+  Reference screen: `app/app/(tabs)/today/index.tsx`.
+
+---
+
+(v2 rules below still apply.)
+
 
 Raif's brief (2026-12-01): a radical revamp built the way Apple builds its own
 apps, ignoring the previous look. **Consistency across pages is the one rule
