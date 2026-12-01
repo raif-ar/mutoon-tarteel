@@ -359,6 +359,8 @@ export const SETTING_DEFAULTS = {
   hideTextDefault: "1",
   /** Slips turn red while reciting (off: they wait for the summary). */
   markSlipsLive: "1",
+  /** Keep each listening run's audio on this phone (opt-in; see lib/recite/recordingStore). */
+  saveRecordings: "0",
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 

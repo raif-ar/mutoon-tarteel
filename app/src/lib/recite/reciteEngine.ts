@@ -11,7 +11,9 @@
  */
 import type { FlatLineRef } from "../../types/content";
 import { flattenSessionWords, type SessionWordRef } from "../content/loader";
+import { getSettings } from "../db/database";
 import { reciteLog } from "../reciteLog";
+import { RecordingRun } from "./recordingStore";
 import { createPcmAudioSource, rmsOfPcm16, type PcmAudioSource } from "./audioCapture";
 import type { Listener } from "./listener/listener";
 import { LISTENER_FRAME_MS, openListener } from "./nativeListener";
@@ -67,6 +69,8 @@ export class ReciteEngine {
   private shownAtMs = new Map<number, number>();
   /** Microphone chunks waiting to be processed: the look-ahead is skipped while the model is behind. */
   private pending = 0;
+  /** This run's opt-in recording (setting saveRecordings), or null. */
+  private recording: RecordingRun | null = null;
   private starting: Promise<void> | null = null;
   private stopping: Promise<ReciteEngineState> | null = null;
 
@@ -145,6 +149,8 @@ export class ReciteEngine {
       this.listener = await this.open();
       if (run !== this.run) return;
       aligner.resetTo(this.state.wordCursor);
+      const save = await getSettings().then((s) => s.saveRecordings === "1").catch(() => false);
+      this.recording = save ? new RecordingRun(this.lines, this.state.wordCursor) : null;
       const now = Date.now();
       this.lastAdvanceMs = now;
       this.lastLoudMs = now;
@@ -212,6 +218,7 @@ export class ReciteEngine {
       try {
         const rest = await listener.end();
         for (const t of rest) this.heardSinceLog += t.p;
+        this.recording?.addPhonemes(rest.map((t) => t.p).join(""));
         this.apply(aligner.push(rest, listener.frames));
         this.apply(aligner.finish(listener.frames));
       } catch (e) {
@@ -220,6 +227,14 @@ export class ReciteEngine {
     }
     this.run++;
     this.listener = null;
+    if (this.recording) {
+      const recording = this.recording;
+      this.recording = null;
+      // Written in the background: stopping must not wait for a large file.
+      void recording.save(this.state.wordCursor).then((uri) => {
+        if (uri) reciteLog.session("recording", { file: uri.split("/").pop() });
+      });
+    }
     this.patch({ isListening: false, isPreparing: false, stuckHint: false, inputLevel: 0, lowInput: false });
     if (this.heardSinceLog) {
       // The sounds since the last "heard" line, so a short attempt is in the log too.
@@ -267,6 +282,7 @@ export class ReciteEngine {
   private onFrame(run: number, pcm16: Int16Array): void {
     if (run !== this.run) return;
     this.samplesIn += pcm16.length;
+    this.recording?.addAudio(pcm16);
     const rms = rmsOfPcm16(pcm16);
     this.smoothedRms = this.smoothedRms * 0.7 + rms * 0.3;
     if (rms >= LOW_INPUT_RMS) this.lastLoudMs = Date.now();
@@ -289,6 +305,7 @@ export class ReciteEngine {
       if (run !== this.run) return;
       const t1 = Date.now();
       for (const t of tokens) this.heardSinceLog += t.p;
+      this.recording?.addPhonemes(tokens.map((t) => t.p).join(""));
       this.apply(aligner.push(tokens, listener.frames));
       const t2 = Date.now();
       // The model hears in 320 ms steps. Between steps, decode the audio already in hand from a
@@ -317,6 +334,7 @@ export class ReciteEngine {
   }
 
   private apply(update: AlignerUpdate): void {
+    this.recording?.addVerdicts(update.verdicts);
     if (this.listenStartMs > 0) {
       for (const v of update.verdicts) {
         const shown = this.shownAtMs.get(v.index);

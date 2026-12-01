@@ -625,6 +625,12 @@ export class PhonemeAligner {
         const opening = before.length === 0 && out === 0 && trail === 0 && openingWord(k);
         const paired = opening || at(k - 1) || at(k - 2) || at(k + 1) || at(k + 2);
         if (!paired && !(trust() >= 3 && k - out <= 2)) continue;
+        // Releasing k also releases every word before it, as skipped if nothing was heard there.
+        // A jump over three or more unheard words is only taken while the reciter is being followed:
+        // other speech can hit two words far ahead by chance, and that would skip a whole passage.
+        let unheard = 0;
+        for (let q = out; q < k; q++) if (evidence(q).hits === 0) unheard++;
+        if (unheard >= 3 && trust() < 3) continue;
         for (let q = out; q <= k; q++) {
           hist.push(flags[q]);
           if (hist.length > TRUST_WORDS) hist.shift();
