@@ -18,6 +18,11 @@ export interface StateSpec {
 export interface ListenerManifest {
   /** Token `i + 1` is `tokens[i]`; 0 is the CTC blank. */
   tokens: string;
+  /**
+   * Model tokens renamed to the phoneme symbols the aligner uses ("" = treated as blank). Tilawa v2
+   * writes vowels as a/i/u and long ones as A/I/U, has a word-boundary token and a foreign-sound token.
+   */
+  map?: Record<string, string>;
   sampleRate: number;
   /** Duration of one output frame. */
   frameMs: number;
@@ -92,6 +97,19 @@ function freshStates(m: ListenerManifest): Record<string, Tensor> {
 export function createListener(m: ListenerManifest, backend: InferenceBackend): Listener {
   const fbank = new Fbank();
   const vocab = m.tokens.length + 1;
+  // Symbol of each token id; "" (and the blank, 0) emits nothing.
+  const sym = ["", ...Array.from(m.tokens, (t) => (m.map && t in m.map ? m.map[t] : t))];
+  /** Best token of output frame `t` of `lp`, with tokens that emit nothing folded into the blank. */
+  const best = (lp: Float32Array, t: number): { id: number; p: number } => {
+    let id = 0;
+    let top = -Infinity;
+    const base = t * vocab;
+    for (let v = 0; v < vocab; v++) {
+      const lpv = lp[base + v];
+      if (lpv > top) { top = lpv; id = v; }
+    }
+    return { id: sym[id] === "" ? 0 : id, p: round4(Math.exp(top)) };
+  };
   let states = backend.holdsState ? {} : freshStates(m);
   let feats: Float32Array[] = [];
   let consumed = 0;
@@ -116,21 +134,14 @@ export function createListener(m: ListenerManifest, backend: InferenceBackend): 
     const n = Math.min(keep, lp.length / vocab);
     for (let t = 0; t < n; t++) {
       // Greedy: the best token of the frame.
-      let id = 0;
-      let best = -Infinity;
-      const base = t * vocab;
-      for (let v = 0; v < vocab; v++) {
-        const lpv = lp[base + v];
-        if (lpv > best) { best = lpv; id = v; }
-      }
-      const p = round4(Math.exp(best));
+      const { id, p } = best(lp, t);
       const frame = outFrames + t;
       if (id !== 0 && id === prev && open) {
         open.end = frame;
         open.conf = Math.max(open.conf, p);
       } else if (!(id !== 0 && id === prev && carried)) {
         if (open) done.push(open);
-        open = id !== 0 ? { p: m.tokens[id - 1], start: frame, end: frame, conf: p } : null;
+        open = id !== 0 ? { p: sym[id], start: frame, end: frame, conf: p } : null;
         carried = false;
       }
       if (id !== prev) carried = false;
@@ -184,21 +195,14 @@ export function createListener(m: ListenerManifest, backend: InferenceBackend): 
     let pCarried = carried;
     let pOpen: DecodedPhoneme | null = open ? { ...open } : null;
     for (let t = 0; t < n; t++) {
-      let id = 0;
-      let best = -Infinity;
-      const base = t * vocab;
-      for (let v = 0; v < vocab; v++) {
-        const lpv = lp[base + v];
-        if (lpv > best) { best = lpv; id = v; }
-      }
-      const p = round4(Math.exp(best));
+      const { id, p } = best(lp, t);
       const frame = outFrames + t;
       if (id !== 0 && id === pPrev && pOpen) {
         pOpen.end = frame;
         pOpen.conf = Math.max(pOpen.conf, p);
       } else if (!(id !== 0 && id === pPrev && pCarried)) {
         if (pOpen) tokens.push(pOpen);
-        pOpen = id !== 0 ? { p: m.tokens[id - 1], start: frame, end: frame, conf: p } : null;
+        pOpen = id !== 0 ? { p: sym[id], start: frame, end: frame, conf: p } : null;
         pCarried = false;
       }
       if (id !== pPrev) pCarried = false;

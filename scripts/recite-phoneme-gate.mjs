@@ -50,7 +50,8 @@ const { PhonemeAligner, heardToArabic } = await loadTs("src/lib/recite/phonemeAl
 const { createListener } = await loadTs("src/lib/recite/listener/listener.ts");
 
 // ---- the listener: the app's own listener code on onnxruntime-node ----
-const manifest0 = JSON.parse(readFileSync(join(appDir, "src/lib/recite/listener/model.json"), "utf8"));
+// LISTENER_MANIFEST / LISTENER_MODEL: try another listener model (e.g. a Tilawa v2 tier) without switching the app.
+const manifest0 = JSON.parse(readFileSync(process.env.LISTENER_MANIFEST ?? join(appDir, "src/lib/recite/listener/model.json"), "utf8"));
 const modelPath = process.env.LISTENER_MODEL ?? join(appDir, "assets/models/listener.onnx");
 if (!existsSync(modelPath)) { console.error("Model missing. Run: node scripts/fetch-listener-model.mjs"); process.exit(2); }
 let ort;
