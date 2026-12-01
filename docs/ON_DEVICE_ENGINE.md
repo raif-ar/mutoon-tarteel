@@ -104,6 +104,37 @@ rule stops.
   normal and practice sessions.
 - Time counts listening only. Going to the background stops listening.
 
+## Speed (2026-12-01)
+
+How late a word lights up after the reciter finishes it, as Raif's phone measured it (recite log
+`litAfterWordMs`, median/p90): build 4, 580/1100 ms; build 5, 260/480 ms. The gate replays audio the way
+the app does (100 ms pushes, the listener's own clock) and reports the same measure.
+
+- **Microphone batches.** `@siteed/audio-studio` (iOS) read the requested `interval` with `as? Int`;
+  numbers from JS arrive as Double, so it fell back to 1 s batches. `scripts/patch-audio-studio.mjs`
+  (postinstall) fixes the parse; the app asks for 50 ms and iOS taps about every 100 ms.
+- **Look-ahead.** The model's input is fixed at 45 filterbank frames, 32 new per step (320 ms). After
+  every chunk the app also runs the model on the audio already in hand, padded, without committing its
+  state (`OrtRunner peekWithInput`, `Listener.peek`), and moves only the cursor from it
+  (`PhonemeAligner.peekCursor` restores every bit of state). Verdicts come from real steps only. Skipped
+  while audio is waiting.
+- **Opening word.** Released alone when heard almost exactly (cost 0.1 or less) right at the start.
+- **Held final vowel.** A word ending in a vowel lights up once everything before that vowel is heard.
+
+## Tilawa v2 (released 2026-12-01): not switched yet
+
+v2 (`tilawa-v2-full-c16-l128-int8`, 68 MB, and lite, 25 MB) has the same 320 ms steps, so no speed gain.
+Its tokens differ (a/i/u, A/I/U long, a word-boundary and a foreign-sound token); the listener maps them
+with the manifest's `map`. Try it with `LISTENER_MANIFEST=<v2 manifest> LISTENER_MODEL=<v2 onnx> npm run
+recite:gate`. With today's rules, v2 full: 0 false reds in 185 clean verdicts and 0 of 585 words of other
+speech shown, but 6 of 8 planted slips caught, 2 false reds on short words when a line is repeated or
+talk is mixed in (also without the evidence rule, so the model mishears them), and two synthetic
+single-line clips never judged. Separation of clearly heard words: full 83% of recited vs 1.4% of other
+speech (v1: 86% vs 3.5%), lite 75% vs 0.8%. The real-voice set is 12 lines in one voice, too small to
+tune further without fitting that voice; the opt-in recordings (docs/RECORDINGS.md) are for that.
+No float checkpoint is published (only int8 ONNX); the training scripts are in the Tilawa repo's
+`modal/` folder (cloud GPU), with no fine-tuning recipe.
+
 ## Not verified
 
 - A real iPhone. Verified so far: Release build on the iOS simulator, where Settings > Check listening runs a
