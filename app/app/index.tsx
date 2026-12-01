@@ -2,10 +2,11 @@ import { Redirect } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { getSetting } from "../src/lib/db/database";
-import { colors } from "../src/theme/colors";
+import { useTheme } from "../src/theme/theme";
 
 /** Entry gate: onboarding on first launch, the tabbed app afterwards. */
 export default function IndexGate() {
+  const t = useTheme();
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -15,7 +16,7 @@ export default function IndexGate() {
   }, []);
 
   if (onboarded === null) {
-    return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+    return <View style={{ flex: 1, backgroundColor: t.c.bg }} />;
   }
   return <Redirect href={onboarded ? "/library" : "/onboarding"} />;
 }

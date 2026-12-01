@@ -2,20 +2,14 @@ import { Tabs } from "expo-router";
 // Expo Router 6 vendors react-navigation; this deep import is type-only.
 import type { BottomTabBarProps } from "expo-router/build/react-navigation/bottom-tabs";
 import { BlurView } from "expo-blur";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-  Easing,
-} from "react-native-reanimated";
 import { BookIcon, ChartIcon } from "../../src/components/MutoonIcons";
-import { colors, tint } from "../../src/theme/colors";
+import { Press } from "../../src/components/ui/Press";
 import { fonts } from "../../src/theme/fonts";
-import { shadowFloat } from "../../src/theme/shadows";
-
-const EASE = Easing.bezier(0.32, 0.72, 0, 1);
+import { haptic } from "../../src/theme/haptics";
+import { makeStyles, useTheme } from "../../src/theme/theme";
+import { scaleCap } from "../../src/theme/tokens";
 
 const TAB_META: Record<
   string,
@@ -36,50 +30,45 @@ function TabItem({
   active: boolean;
   onPress: () => void;
 }) {
-  const pressed = useSharedValue(0);
-  const pressStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        scale: withTiming(pressed.value ? 0.95 : 1, {
-          duration: 220,
-          easing: EASE,
-        }),
-      },
-    ],
-  }));
+  const t = useTheme();
+  const s = useStyles();
+  const tone = active ? t.c.accentText : t.c.labelSecondary;
 
   return (
-    <Pressable
-      style={styles.tabPressable}
+    <Press
+      style={s.tabPressable}
       onPress={onPress}
-      onPressIn={() => (pressed.value = 1)}
-      onPressOut={() => (pressed.value = 0)}
+      scale={0.95}
       accessibilityRole="tab"
       accessibilityState={{ selected: active }}
       accessibilityLabel={label}
     >
-      <Animated.View
-        style={[styles.tabItem, active && styles.tabItemActive, pressStyle]}
-      >
-        <Icon size={19} color={active ? colors.accent : colors.faint} />
-        <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
+      <View style={[s.tabItem, active && s.tabItemActive]}>
+        <Icon size={t.size.icon} color={tone} />
+        <Text
+          style={[s.tabLabel, { color: tone }]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={scaleCap.control}
+        >
           {label}
         </Text>
-      </Animated.View>
-    </Pressable>
+      </View>
+    </Press>
   );
 }
 
 function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
+  const t = useTheme();
+  const s = useStyles();
   const insets = useSafeAreaInsets();
   const bottom = Math.max(insets.bottom, 14) + 10;
 
   return (
-    <View style={[styles.bar, { bottom }]} pointerEvents="box-none">
+    <View style={[s.bar, { bottom }]} pointerEvents="box-none">
       {Platform.OS === "ios" ? (
-        <BlurView intensity={40} tint="light" style={StyleSheet.absoluteFill} />
+        <BlurView intensity={40} tint={t.c.blurTint} style={StyleSheet.absoluteFill} />
       ) : null}
-      <View style={styles.barRow}>
+      <View style={s.barRow} accessibilityRole="tablist">
         {state.routes.map((route, index) => {
           const meta = TAB_META[route.name];
           if (!meta) return null;
@@ -97,6 +86,7 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
                   canPreventDefault: true,
                 });
                 if (!active && !event.defaultPrevented) {
+                  haptic.select();
                   navigation.navigate(route.name);
                 }
               }}
@@ -109,11 +99,12 @@ function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
 }
 
 export default function TabsLayout() {
+  const t = useTheme();
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        sceneStyle: { backgroundColor: colors.bg },
+        sceneStyle: { backgroundColor: t.c.bg },
       }}
       tabBar={(props) => <FloatingTabBar {...props} />}
     >
@@ -123,46 +114,43 @@ export default function TabsLayout() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   bar: {
     position: "absolute",
-    left: 16,
-    right: 16,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.capsule,
+    left: t.space.md,
+    right: t.space.md,
+    height: t.size.tabBar,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.bar,
     borderWidth: 1,
-    borderColor: colors.capsuleBorder,
+    borderColor: t.c.barBorder,
     overflow: Platform.OS === "ios" ? "hidden" : "visible",
-    ...shadowFloat,
+    ...t.shadow.float,
   },
   barRow: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 8,
-    gap: 4,
+    paddingHorizontal: t.space.xs,
+    gap: t.space.xxs,
   },
   tabPressable: {
     flex: 1,
   },
   tabItem: {
-    height: 48,
-    borderRadius: 24,
+    minHeight: 48,
+    borderRadius: t.radius.full,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
+    gap: t.space.xs,
+    paddingHorizontal: t.space.xs,
   },
   tabItemActive: {
-    backgroundColor: tint(9),
+    backgroundColor: t.c.accentFill,
   },
   tabLabel: {
-    fontSize: 13.5,
-    fontFamily: fonts.uiBold,
-    color: colors.faint,
+    ...t.type.caption,
+    fontFamily: fonts.uiSemiBold,
   },
-  tabLabelActive: {
-    color: colors.accent,
-  },
-});
+}));

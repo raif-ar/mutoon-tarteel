@@ -2,13 +2,11 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import {
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
   useWindowDimensions,
 } from "react-native";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ChevronRightIcon,
@@ -45,14 +43,17 @@ import {
   type DailyPace,
   type MatnCoverage,
 } from "../../src/lib/stats/progressStats";
-import { colors, tint } from "../../src/theme/colors";
 import { fonts } from "../../src/theme/fonts";
-import { shadowCard } from "../../src/theme/shadows";
+import { haptic } from "../../src/theme/haptics";
+import { makeStyles, useTheme } from "../../src/theme/theme";
+import { alpha, scaleCap } from "../../src/theme/tokens";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export default function LibraryScreen() {
   const router = useRouter();
+  const t = useTheme();
+  const s = useStyles();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const matns = useMemo(() => listMatns().map(toMatnListItem), []);
@@ -124,7 +125,6 @@ export default function LibraryScreen() {
     return list;
   }, [matns, activeCategory, query]);
 
-  const [heroSize, setHeroSize] = useState({ w: 0, h: 0 });
   const continueMatn: MatnListItem | undefined =
     matns.find((m) => m.id === hero?.matnId) ?? matns[0];
   const coverage =
@@ -158,7 +158,7 @@ export default function LibraryScreen() {
     return {
       word: first.expected_word,
       words: known.length,
-      lines: new Set(known.map((s) => `${s.matn_id}:${s.line_id}`)).size,
+      lines: new Set(known.map((k) => `${k.matn_id}:${k.line_id}`)).size,
       matnTitle: titles.get(first.matn_id) ?? "",
     };
   }, [slips, matns]);
@@ -186,14 +186,21 @@ export default function LibraryScreen() {
     });
   };
 
+
+  const heroLabel = continueMatn
+    ? continueStarted
+      ? `Continue ${continueMatn.title}, line ${heroLine} of ${continueMatn.totalLines}`
+      : `Start ${continueMatn.title}, ${continueMatn.totalLines} lines`
+    : undefined;
+
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
-      <View style={[styles.header, compactHeader && styles.headerCompact]}>
-        <View style={styles.brand}>
+      <View style={[s.header, compactHeader && s.headerCompact]}>
+        <View style={s.brand}>
           {/* The pills keep their size; the greeting gives way first. */}
           <Text
-            style={styles.greeting}
+            style={s.greeting}
             numberOfLines={1}
             adjustsFontSizeToFit
             minimumFontScale={0.8}
@@ -202,37 +209,41 @@ export default function LibraryScreen() {
           </Text>
           <BrandLockup size={compactHeader ? 27 : 30} />
         </View>
-        <View style={styles.pills}>
+        <View style={s.pills}>
           {pace ? (
             <Press
               onPress={() => router.navigate("/progress")}
               scale={0.96}
-              hitSlop={3}
+              style={s.pillTarget}
               accessibilityLabel={`Today's pace, ${pace.minutesToday} of ${pace.goalMin} minutes`}
             >
-              <View style={styles.pill}>
+              <View style={s.pill}>
                 {compactHeader ? null : (
                   <PaceRing fraction={pace.fraction} size={20} stroke={3} />
                 )}
                 <Text
-                  style={styles.pillCount}
+                  style={s.pillCount}
                   numberOfLines={1}
-                  maxFontSizeMultiplier={1.2}
+                  maxFontSizeMultiplier={scaleCap.control}
                 >
                   {pace.minutesToday}
-                  <Text style={styles.pillSmall}>
+                  <Text style={s.pillSmall}>
                     {` / ${pace.goalMin}${showPaceUnit ? " min" : ""}`}
                   </Text>
                 </Text>
               </View>
             </Press>
           ) : null}
-          <View style={styles.pill}>
-            <FlameIcon size={17} />
+          <View
+            style={s.pill}
+            accessible
+            accessibilityLabel={`${streak}-day streak`}
+          >
+            <FlameIcon size={t.size.iconSm} />
             <Text
-              style={styles.pillCount}
+              style={s.pillCount}
               numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
+              maxFontSizeMultiplier={scaleCap.control}
             >
               {streak}
             </Text>
@@ -240,11 +251,11 @@ export default function LibraryScreen() {
           <Press
             onPress={() => router.push("/settings")}
             scale={0.94}
-            hitSlop={3}
+            style={s.pillTarget}
             accessibilityLabel="Settings"
           >
-            <View style={[styles.pill, styles.pillIcon]}>
-              <SettingsIcon size={18} color={colors.textMuted} />
+            <View style={[s.pill, s.pillIcon]}>
+              <SettingsIcon size={t.size.iconSm} color={t.c.labelSecondary} />
             </View>
           </Press>
         </View>
@@ -257,31 +268,19 @@ export default function LibraryScreen() {
       >
         {/* Continue hero */}
         {continueMatn ? (
-          <View style={styles.heroWrap}>
-            <Press onPress={() => void continueSession()} scale={0.98}>
-              <View
-                style={styles.hero}
-                onLayout={(e) => {
-                  const { width: w, height: h } = e.nativeEvent.layout;
-                  setHeroSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
-                }}
-              >
-                {/* Sized in points: percentage sizes left the gradient short of the card on iOS. */}
-                <Svg
-                  width={heroSize.w}
-                  height={heroSize.h}
-                  style={StyleSheet.absoluteFill}
-                  preserveAspectRatio="none"
+          <View style={s.heroWrap}>
+            <Press
+              onPress={() => void continueSession()}
+              scale={0.98}
+              accessibilityLabel={heroLabel}
+            >
+              <View style={s.hero}>
+                <Text
+                  style={s.heroWatermark}
+                  maxFontSizeMultiplier={1}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
                 >
-                  <Defs>
-                    <LinearGradient id="heroGrad" x1="0" y1="0" x2="1" y2="1">
-                      <Stop offset="0" stopColor={colors.accent} />
-                      <Stop offset="1" stopColor="#0B6E63" />
-                    </LinearGradient>
-                  </Defs>
-                  <Rect width="100%" height="100%" fill="url(#heroGrad)" />
-                </Svg>
-                <Text style={styles.heroWatermark} allowFontScaling={false}>
                   {continueMatn.titleAr.charAt(0)}
                 </Text>
 
@@ -289,30 +288,33 @@ export default function LibraryScreen() {
                   size={58}
                   stroke={5}
                   pct={continuePct}
-                  color="#fff"
-                  track="rgba(255,255,255,0.22)"
+                  color={t.c.onAccent}
+                  track={alpha(t.c.onAccent, 22)}
                 >
-                  <Text style={styles.heroRingLetter} allowFontScaling={false}>
+                  <Text
+                    style={s.heroRingLetter}
+                    maxFontSizeMultiplier={scaleCap.control}
+                  >
                     {continueMatn.titleAr.charAt(0)}
                   </Text>
                 </Ring>
 
-                <View style={styles.heroBody}>
-                  <Text style={styles.heroKicker}>
-                    {continueStarted ? "CONTINUE" : "START"}
+                <View style={s.heroBody}>
+                  <Text style={s.heroKicker}>
+                    {continueStarted ? "Continue" : "Start"}
                   </Text>
-                  <Text style={styles.heroTitle} numberOfLines={1}>
+                  <Text style={s.heroTitle} numberOfLines={1}>
                     {continueMatn.title}
                   </Text>
-                  <Text style={styles.heroSub} numberOfLines={1}>
+                  <Text style={s.heroSub} numberOfLines={1}>
                     {continueStarted
                       ? `Line ${heroLine} of ${continueMatn.totalLines} · ${continueMatn.author}`
                       : `${continueMatn.totalLines} lines · ${continueMatn.author}`}
                   </Text>
                 </View>
 
-                <View style={styles.heroMic}>
-                  <MicIcon size={19} color={colors.accent} />
+                <View style={s.heroMic}>
+                  <MicIcon size={t.size.icon} color={t.c.accent} />
                 </View>
               </View>
             </Press>
@@ -321,56 +323,74 @@ export default function LibraryScreen() {
 
         {/* Words to review */}
         {review ? (
-          <View style={styles.reviewWrap}>
+          <View style={s.reviewWrap}>
             <Press
               onPress={() => router.push("/review")}
               scale={0.98}
               accessibilityLabel={`${plural(review.words, "word")} to review, ${plural(review.lines, "line")}, ${review.matnTitle}`}
             >
-              <View style={styles.reviewCard}>
+              <View style={s.reviewCard}>
                 <SlipTile word={review.word} />
-                <View style={styles.reviewBody}>
-                  <Text style={styles.reviewTitle} numberOfLines={1}>
+                <View style={s.reviewBody}>
+                  <Text style={s.reviewTitle} numberOfLines={1}>
                     {plural(review.words, "word")} to review
                   </Text>
-                  <Text style={styles.reviewSub} numberOfLines={1}>
+                  <Text style={s.reviewSub} numberOfLines={1}>
                     {plural(review.lines, "line")} · {review.matnTitle}
                   </Text>
                 </View>
-                <ChevronRightIcon size={15} color={colors.faint} />
+                <ChevronRightIcon size={t.size.iconSm} color={t.c.icon} />
               </View>
             </Press>
           </View>
         ) : null}
 
         {/* Search */}
-        <View style={styles.searchWrap}>
+        <View style={s.searchWrap}>
           <View
-            style={[styles.searchBox, searchFocused && styles.searchBoxFocused]}
+            style={[s.searchBox, searchFocused && s.searchBoxFocused]}
           >
-            <SearchIcon size={16} color={colors.faint} />
+            <SearchIcon size={t.size.iconSm} color={t.c.icon} />
             <TextInput
               value={query}
               onChangeText={setQuery}
               placeholder="Search the mutoon…"
-              placeholderTextColor={colors.faint}
+              placeholderTextColor={t.c.labelSecondary}
+              accessibilityLabel="Search the mutoon"
+              clearButtonMode="while-editing"
               onFocus={() => setSearchFocused(true)}
               onBlur={() => setSearchFocused(false)}
-              style={styles.searchInput}
+              style={s.searchInput}
               autoCorrect={false}
             />
           </View>
         </View>
 
-        {/* Category chips */}
-        <View style={styles.chips}>
+        {/* Category chips: scroll sideways so large text never overflows. */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={s.chips}
+        >
           {MATN_CATEGORIES.map((cat) => {
             const active = activeCategory === cat;
             return (
-              <Press key={cat} onPress={() => setActiveCategory(cat)} scale={0.94}>
-                <View style={[styles.chip, active && styles.chipActive]}>
+              <Press
+                key={cat}
+                onPress={() => {
+                  if (active) return;
+                  haptic.select();
+                  setActiveCategory(cat);
+                }}
+                scale={0.94}
+                style={s.chipTarget}
+                accessibilityLabel={cat}
+                accessibilityState={{ selected: active }}
+              >
+                <View style={[s.chip, active && s.chipActive]}>
                   <Text
-                    style={[styles.chipText, active && styles.chipTextActive]}
+                    style={[s.chipText, active && s.chipTextActive]}
+                    numberOfLines={1}
                   >
                     {cat}
                   </Text>
@@ -378,10 +398,10 @@ export default function LibraryScreen() {
               </Press>
             );
           })}
-        </View>
+        </ScrollView>
 
         {/* Matn list */}
-        <View style={styles.list}>
+        <View style={s.list}>
           {filtered.map((matn) => (
             <MatnCard
               key={matn.id}
@@ -394,7 +414,7 @@ export default function LibraryScreen() {
             />
           ))}
           {filtered.length === 0 ? (
-            <Text style={styles.empty}>No matn matches your search.</Text>
+            <Text style={s.empty}>No matn matches your search.</Text>
           ) : null}
         </View>
       </ScrollView>
@@ -402,10 +422,10 @@ export default function LibraryScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   root: {
     flex: 1,
-    backgroundColor: colors.bg,
+    backgroundColor: t.c.bg,
     direction: "ltr",
   },
   header: {
@@ -413,211 +433,208 @@ const styles = StyleSheet.create({
     direction: "ltr",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
-    paddingHorizontal: 20,
-    paddingTop: 6,
-    paddingBottom: 16,
+    gap: t.space.xs,
+    paddingHorizontal: t.space.gutter,
+    paddingTop: t.space.xxs,
+    paddingBottom: t.space.sm,
   },
   headerCompact: {
-    paddingHorizontal: 14,
+    paddingHorizontal: t.space.sm,
   },
   brand: {
-    gap: 3,
+    gap: t.space.xxs,
     flexShrink: 1,
     minWidth: 0,
   },
   greeting: {
+    ...t.type.footnote,
     fontFamily: fonts.uiSemiBold,
-    fontSize: 13,
-    color: colors.textMuted,
-    letterSpacing: 0.1,
+    color: t.c.labelSecondary,
   },
   pills: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: t.space.xxs,
     flexShrink: 0,
+  },
+  // A 44pt touch area around the smaller visual pill.
+  pillTarget: {
+    minHeight: t.size.minTarget,
+    minWidth: t.size.minTarget,
+    alignItems: "center",
+    justifyContent: "center",
   },
   // One shape for the pace pill, the streak pill and the settings button.
   pill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    height: 36,
-    paddingLeft: 9,
-    paddingRight: 11,
-    borderRadius: 20,
-    backgroundColor: colors.card,
-    ...shadowCard,
+    gap: t.space.xxs,
+    minHeight: 36,
+    paddingHorizontal: t.space.xs,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.surface,
+    ...t.shadow.card,
   },
   pillIcon: {
     width: 36,
-    paddingLeft: 0,
-    paddingRight: 0,
+    paddingHorizontal: 0,
     justifyContent: "center",
   },
   pillCount: {
+    ...t.type.subhead,
     fontFamily: fonts.uiBold,
-    fontSize: 15,
-    color: colors.ink,
+    color: t.c.label,
     fontVariant: ["tabular-nums"],
   },
   pillSmall: {
+    ...t.type.caption,
     fontFamily: fonts.uiSemiBold,
-    fontSize: 12,
-    color: colors.textMuted,
+    color: t.c.labelSecondary,
   },
   heroWrap: {
-    paddingHorizontal: 20,
-    paddingBottom: 16,
+    paddingHorizontal: t.space.gutter,
+    paddingBottom: t.space.md,
   },
   hero: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 16,
-    padding: 18,
-    borderRadius: 24,
+    gap: t.space.md,
+    padding: t.space.lg,
+    borderRadius: t.radius.xl,
     overflow: "hidden",
-    // Under the gradient, so the card is never bare while it lays out.
-    backgroundColor: colors.accent,
-    shadowColor: colors.accent,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.28,
-    shadowRadius: 15,
-    elevation: 6,
+    backgroundColor: t.c.accent,
+    ...t.shadow.card,
   },
+  // Decorative letter behind the card's content; a logo-like size off the ramp.
   heroWatermark: {
     position: "absolute",
     right: -14,
     top: -28,
-    fontFamily: fonts.arabicBold,
+    fontFamily: t.arabic.display.fontFamily,
     fontSize: 130,
-    color: "rgba(255,255,255,0.07)",
+    color: alpha(t.c.onAccent, 8),
     includeFontPadding: false,
   },
   heroRingLetter: {
-    fontFamily: fonts.arabic,
-    fontSize: 22,
-    color: "#fff",
+    ...t.arabic.verse,
+    color: t.c.onAccent,
     includeFontPadding: false,
   },
   heroBody: { flex: 1, minWidth: 0 },
   heroKicker: {
-    fontFamily: fonts.uiBold,
-    fontSize: 11.5,
-    color: "rgba(255,255,255,0.75)",
-    letterSpacing: 1.2,
+    ...t.type.caption,
+    fontFamily: fonts.uiSemiBold,
+    color: t.c.onAccent,
   },
   heroTitle: {
+    ...t.type.headline,
     fontFamily: fonts.uiBold,
-    fontSize: 18,
-    color: "#fff",
-    letterSpacing: -0.3,
-    marginTop: 2,
+    color: t.c.onAccent,
   },
   heroSub: {
-    fontFamily: fonts.ui,
-    fontSize: 12.5,
-    color: "rgba(255,255,255,0.72)",
-    marginTop: 2,
+    ...t.type.footnote,
+    color: t.c.onAccent,
   },
   heroMic: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: t.size.iconButton,
+    height: t.size.iconButton,
+    borderRadius: t.radius.full,
     flexShrink: 0,
-    backgroundColor: "rgba(255,255,255,0.95)",
+    backgroundColor: t.c.onAccent,
     alignItems: "center",
     justifyContent: "center",
   },
   reviewWrap: {
-    paddingHorizontal: 20,
-    paddingBottom: 14,
+    paddingHorizontal: t.space.gutter,
+    paddingBottom: t.space.sm,
   },
   reviewCard: {
     flexDirection: "row",
     direction: "ltr",
     alignItems: "center",
-    gap: 13,
-    paddingVertical: 13,
-    paddingHorizontal: 15,
-    borderRadius: 20,
-    backgroundColor: colors.card,
-    ...shadowCard,
+    gap: t.space.sm,
+    paddingVertical: t.space.sm,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surface,
+    ...t.shadow.card,
   },
   reviewBody: { flex: 1, minWidth: 0 },
   reviewTitle: {
+    ...t.type.subhead,
     fontFamily: fonts.uiBold,
-    fontSize: 14,
-    color: colors.ink,
+    color: t.c.label,
   },
   reviewSub: {
-    fontFamily: fonts.ui,
-    fontSize: 12,
-    color: colors.textMuted,
-    marginTop: 1,
+    ...t.type.footnote,
+    color: t.c.labelSecondary,
   },
   searchWrap: {
-    paddingHorizontal: 20,
-    paddingBottom: 12,
+    paddingHorizontal: t.space.gutter,
+    paddingBottom: t.space.xs,
   },
   searchBox: {
     flexDirection: "row",
     direction: "ltr",
     alignItems: "center",
-    gap: 9,
-    paddingVertical: 11,
-    paddingHorizontal: 15,
-    borderRadius: 16,
-    backgroundColor: colors.card,
+    gap: t.space.xs,
+    minHeight: t.size.minTarget,
+    paddingVertical: t.space.xs,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radius.md,
+    backgroundColor: t.c.surface,
     borderWidth: 1.5,
     borderColor: "transparent",
-    ...shadowCard,
+    ...t.shadow.card,
   },
   searchBoxFocused: {
-    borderColor: tint(45),
+    borderColor: alpha(t.c.accent, 45),
   },
   searchInput: {
     flex: 1,
-    fontFamily: fonts.ui,
-    fontSize: 15,
-    color: colors.ink,
+    fontFamily: t.type.subhead.fontFamily,
+    fontSize: t.type.subhead.fontSize,
+    color: t.c.label,
     padding: 0,
   },
   chips: {
     flexDirection: "row",
     direction: "ltr",
-    gap: 7,
-    paddingHorizontal: 20,
-    paddingTop: 2,
-    paddingBottom: 14,
+    gap: t.space.xs,
+    paddingHorizontal: t.space.gutter,
+    paddingBottom: t.space.xs,
+  },
+  // A 44pt touch area around the smaller visual chip.
+  chipTarget: {
+    minHeight: t.size.minTarget,
+    justifyContent: "center",
   },
   chip: {
-    paddingHorizontal: 15,
-    paddingVertical: 7,
-    borderRadius: 20,
-    backgroundColor: "rgba(22,33,30,0.05)",
+    paddingHorizontal: t.space.md,
+    paddingVertical: t.space.xs,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.fill,
   },
   chipActive: {
-    backgroundColor: colors.ink,
+    backgroundColor: t.c.label,
   },
   chipText: {
+    ...t.type.footnote,
     fontFamily: fonts.uiBold,
-    fontSize: 13,
-    color: colors.textMuted,
+    color: t.c.labelSecondary,
   },
   chipTextActive: {
-    color: "#fff",
+    color: t.c.bg,
   },
   list: {
-    paddingHorizontal: 20,
-    paddingTop: 2,
-    gap: 9,
+    paddingHorizontal: t.space.gutter,
+    paddingTop: t.space.xxs,
+    gap: t.space.xs,
   },
   empty: {
-    fontFamily: fonts.ui,
-    color: colors.textMuted,
+    ...t.type.subhead,
+    color: t.c.labelSecondary,
     textAlign: "center",
-    marginTop: 32,
+    marginTop: t.space.xxl,
   },
-});
+}));

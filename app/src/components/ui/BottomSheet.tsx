@@ -6,15 +6,22 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from "react-native-gesture-handler";
 import Animated, {
   Easing,
   useAnimatedStyle,
   useReducedMotion,
+  runOnJS,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors } from "../../theme/colors";
+import { makeStyles } from "../../theme/theme";
+import { motion } from "../../theme/tokens";
 
 interface BottomSheetProps {
   visible: boolean;
@@ -23,12 +30,13 @@ interface BottomSheetProps {
   children: ReactNode;
 }
 
-const EASE = Easing.bezier(0.32, 0.72, 0, 1);
-const OPEN_MS = 360;
-const CLOSE_MS = 240;
+const EASE = Easing.bezier(...motion.ease);
+const OPEN_MS = motion.enter;
+const CLOSE_MS = motion.exit;
 
 /**
- * Modal bottom sheet: dimmed scrim, grabber, content. Slides up when `visible`
+ * Modal bottom sheet: dimmed scrim, grabber, content. Drag it down (or tap
+ * the scrim) to close it, as with a system sheet. Slides up when `visible`
  * turns true and slides away before its content unmounts. Keep it mounted and
  * toggle `visible`; unmounting it while open skips the slide.
  *
@@ -36,6 +44,7 @@ const CLOSE_MS = 240;
  * children start at the content itself.
  */
 export function BottomSheet({ visible, onClose, children }: BottomSheetProps) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
@@ -77,13 +86,29 @@ export function BottomSheet({ visible, onClose, children }: BottomSheetProps) {
     return () => clearTimeout(timer);
   }, [visible, reduceMotion, progress, sheetHeight]);
 
+  /** Finger drag, in points below the open position. */
+  const drag = useSharedValue(0);
+  const pan = Gesture.Pan()
+    .activeOffsetY(8)
+    .onUpdate((e) => {
+      drag.value = Math.max(0, e.translationY);
+    })
+    .onEnd((e) => {
+      const far = drag.value > Math.min(140, sheetHeight.value * 0.3);
+      if (far || e.velocityY > 900) {
+        runOnJS(onClose)();
+      }
+      drag.value = withTiming(0, { duration: CLOSE_MS, easing: EASE });
+    });
+
   const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [
       {
         // Until the sheet has been measured, park it a full screen below.
         translateY:
-          (1 - progress.value) * (sheetHeight.value || windowHeight),
+          (1 - progress.value) * (sheetHeight.value || windowHeight) +
+          drag.value,
       },
     ],
   }));
@@ -99,7 +124,7 @@ export function BottomSheet({ visible, onClose, children }: BottomSheetProps) {
       onRequestClose={onClose}
     >
       {/* No taps while it slides away, so a second tap cannot fire an option twice. */}
-      <View style={styles.root} pointerEvents={visible ? "auto" : "none"}>
+      <GestureHandlerRootView style={styles.root} pointerEvents={visible ? "auto" : "none"}>
         <Animated.View style={[StyleSheet.absoluteFill, scrimStyle]}>
           <Pressable
             style={styles.scrim}
@@ -108,6 +133,7 @@ export function BottomSheet({ visible, onClose, children }: BottomSheetProps) {
             accessibilityLabel="Close"
           />
         </Animated.View>
+        <GestureDetector gesture={pan}>
         <Animated.View
           style={[
             styles.sheet,
@@ -126,39 +152,29 @@ export function BottomSheet({ visible, onClose, children }: BottomSheetProps) {
           <View style={styles.grabber} />
           {shown.current}
         </Animated.View>
-      </View>
+        </GestureDetector>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    direction: "ltr",
-    justifyContent: "flex-end",
-  },
-  scrim: {
-    flex: 1,
-    backgroundColor: "rgba(16,23,26,0.3)",
-  },
+const useStyles = makeStyles((t) => ({
+  root: { flex: 1, direction: "ltr", justifyContent: "flex-end" },
+  scrim: { flex: 1, backgroundColor: t.c.scrim },
   sheet: {
-    paddingTop: 10,
-    paddingHorizontal: 20,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    backgroundColor: colors.bg,
-    shadowColor: "#141E1A",
-    shadowOffset: { width: 0, height: -10 },
-    shadowOpacity: 0.18,
-    shadowRadius: 20,
-    elevation: 16,
+    paddingTop: t.space.xs,
+    paddingHorizontal: t.space.gutter,
+    borderTopLeftRadius: t.radius.xl,
+    borderTopRightRadius: t.radius.xl,
+    backgroundColor: t.dark ? t.c.surfaceRaised : t.c.bg,
+    ...t.shadow.float,
   },
   grabber: {
     alignSelf: "center",
-    width: 38,
+    width: 36,
     height: 5,
-    borderRadius: 3,
-    backgroundColor: "rgba(22,33,30,0.14)",
-    marginBottom: 14,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.fillStrong,
+    marginBottom: t.space.md,
   },
-});
+}));

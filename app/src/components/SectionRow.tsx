@@ -1,7 +1,7 @@
-import { StyleSheet, Text, View } from "react-native";
-import { colors, tint } from "../theme/colors";
+import { Text, View } from "react-native";
 import { fonts } from "../theme/fonts";
-import { shadowCard } from "../theme/shadows";
+import { makeStyles, useTheme } from "../theme/theme";
+import { scaleCap } from "../theme/tokens";
 import { CheckIcon, ChevronLeftIcon } from "./MutoonIcons";
 import { Press } from "./ui/Press";
 import { Ring } from "./ui/Ring";
@@ -14,8 +14,10 @@ interface SectionRowProps {
   to: number;
   /** Lines of the section recited so far. Leave out while progress is loading. */
   done?: number;
-  /** Colour of the ring on a partly recited section. */
+  /** Ring colour on a partly recited section (a fill token). Defaults to the accent. */
   color?: string;
+  /** Colour of the count inside the ring (a text token). Defaults to accentText. */
+  textColor?: string;
   onPress: () => void;
 }
 
@@ -25,9 +27,14 @@ export function SectionRow({
   from,
   to,
   done,
-  color = colors.accent,
+  color,
+  textColor,
   onPress,
 }: SectionRowProps) {
+  const t = useTheme();
+  const s = useStyles();
+  const ringColor = color ?? t.c.accent;
+  const countColor = textColor ?? t.c.accentText;
   const total = to - from + 1;
   const known = done != null;
   const recited = done ?? 0;
@@ -43,21 +50,20 @@ export function SectionRow({
       scale={0.98}
       accessibilityLabel={`${titleAr}, ${sub}${complete ? ", done" : ""}`}
     >
-      <View style={styles.card}>
-        {/* The chevron leads because the row reads right to left. */}
-        <ChevronLeftIcon size={15} color={colors.faint} />
-
-        <View style={styles.body}>
-          <Text style={styles.title} numberOfLines={1}>
+      <View style={s.card}>
+        <ChevronLeftIcon size={15} color={t.c.icon} />
+        {/* Arabic content reads right to left: the chevron points the way it reads, at the far end. */}
+        <View style={s.body}>
+          <Text style={s.title} numberOfLines={1}>
             {titleAr}
           </Text>
-          <Text style={styles.sub} numberOfLines={1}>
+          <Text style={s.sub} numberOfLines={1}>
             {sub}
           </Text>
         </View>
 
         {complete ? (
-          <View style={[styles.state, styles.stateDone]}>
+          <View style={[s.state, s.stateDone]}>
             <CheckIcon size={14} />
           </View>
         ) : partial ? (
@@ -65,63 +71,67 @@ export function SectionRow({
             size={30}
             stroke={3}
             pct={(recited / total) * 100}
-            color={color}
+            color={ringColor}
+            track={t.c.fill}
           >
-            <Text style={[styles.count, { color }]} allowFontScaling={false}>
+            <Text
+              style={[s.count, { color: countColor }]}
+              maxFontSizeMultiplier={scaleCap.control}
+            >
               {recited}
             </Text>
           </Ring>
         ) : (
           // Nothing is drawn until the progress is known, so an untouched
           // section never flashes before its real state.
-          <View style={[styles.state, known && styles.stateNone]} />
+          <View style={[s.state, known && s.stateNone]} />
         )}
+
       </View>
     </Press>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   card: {
     flexDirection: "row",
     direction: "ltr",
     alignItems: "center",
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 15,
-    borderRadius: 20,
-    backgroundColor: colors.card,
-    ...shadowCard,
+    gap: t.space.sm,
+    minHeight: t.size.row,
+    paddingVertical: t.space.sm,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surface,
+    ...t.shadow.card,
   },
   body: { flex: 1, minWidth: 0 },
   title: {
-    fontFamily: fonts.arabicBold,
-    fontSize: 17,
-    lineHeight: 29,
-    color: colors.ink,
+    ...t.arabic.row,
+    color: t.c.label,
     textAlign: "right",
     writingDirection: "rtl",
     includeFontPadding: false,
   },
   sub: {
+    ...t.type.caption,
     fontFamily: fonts.ui,
-    fontSize: 12,
-    color: colors.textMuted,
+    color: t.c.labelSecondary,
     textAlign: "right",
   },
   state: {
     width: 30,
     height: 30,
-    borderRadius: 15,
+    borderRadius: t.radius.full,
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
   },
-  stateDone: { backgroundColor: tint(12) },
-  stateNone: { borderWidth: 1.5, borderColor: colors.divider },
+  stateDone: { backgroundColor: t.c.accentFill },
+  stateNone: { borderWidth: 1.5, borderColor: t.c.separator },
   count: {
+    ...t.type.caption2,
     fontFamily: fonts.uiBold,
-    fontSize: 9,
     fontVariant: ["tabular-nums"],
   },
-});
+}));

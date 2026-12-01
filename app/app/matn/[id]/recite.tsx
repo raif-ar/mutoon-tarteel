@@ -36,13 +36,14 @@ import {
 import type { ReciteEngineState, Slip } from "../../../src/lib/recite/types";
 import { getReciteBuildFingerprint } from "../../../src/lib/reciteBuildStamp";
 import { reciteLog } from "../../../src/lib/reciteLog";
-import { colors, tint } from "../../../src/theme/colors";
+import { haptic } from "../../../src/theme/haptics";
+import { makeStyles } from "../../../src/theme/theme";
 import { fonts } from "../../../src/theme/fonts";
-import { shadowFloat } from "../../../src/theme/shadows";
 
 const NO_SLIPS: Slip[] = [];
 
 export default function ReciteScreen() {
+  const styles = useStyles();
   const params = useLocalSearchParams<{
     id: string;
     start?: string;
@@ -171,6 +172,7 @@ export default function ReciteScreen() {
     if (newest && markLive) {
       // A slip on the word still being tested must not hand over the answer.
       setToastWord(newest.globalWordIndex < wordCursor ? newest.expectedWord : "");
+      haptic.warn();
       if (toastTimer.current) clearTimeout(toastTimer.current);
       toastTimer.current = setTimeout(() => setToastWord(null), 2600);
     }
@@ -412,7 +414,7 @@ export default function ReciteScreen() {
           <View style={styles.toastDot} />
           <Text style={styles.toastLabel}>Slip caught</Text>
           {toastWord ? (
-            <Text style={styles.toastWord} allowFontScaling={false}>
+            <Text style={styles.toastWord} maxFontSizeMultiplier={1.3}>
               {toastWord}
             </Text>
           ) : null}
@@ -428,7 +430,7 @@ export default function ReciteScreen() {
           <View style={styles.slipPair}>
             <View style={styles.slipCell}>
               <Text style={styles.slipCellLabel}>The matn says</Text>
-              <Text style={styles.slipWord} allowFontScaling={false}>
+              <Text style={styles.slipWord} maxFontSizeMultiplier={1.3}>
                 {openSlip.expectedWord}
               </Text>
             </View>
@@ -439,7 +441,7 @@ export default function ReciteScreen() {
               {openSlip.kind === "skipped" || !openSlip.heard ? (
                 <Text style={styles.slipNothing}>Nothing</Text>
               ) : (
-                <Text style={[styles.slipWord, styles.slipWordBad]} allowFontScaling={false}>
+                <Text style={[styles.slipWord, styles.slipWordBad]} maxFontSizeMultiplier={1.3}>
                   {openSlip.heard}
                 </Text>
               )}
@@ -479,7 +481,7 @@ export default function ReciteScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ legacy: colors, tint, shadow }) => ({
   root: { flex: 1, backgroundColor: colors.bg, direction: "ltr" },
   header: {
     flexDirection: "row",
@@ -507,7 +509,7 @@ const styles = StyleSheet.create({
   onDeviceText: {
     fontFamily: fonts.uiSemiBold,
     fontSize: 11.5,
-    color: colors.accent,
+    color: colors.accentText,
   },
   headerCenter: { flex: 1, alignItems: "center", minWidth: 0 },
   headerTitle: {
@@ -546,14 +548,14 @@ const styles = StyleSheet.create({
   peekLabel: {
     fontFamily: fonts.ui,
     fontSize: 13,
-    color: colors.warning,
+    color: colors.warningText,
   },
   peekWord: {
-    color: colors.warning,
+    color: colors.warningText,
     fontSize: 17,
   },
   asrError: {
-    color: colors.error,
+    color: colors.errorText,
     fontSize: 13,
     textAlign: "center",
     paddingHorizontal: 16,
@@ -566,12 +568,12 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 10,
-    backgroundColor: "rgba(196, 134, 26, 0.12)",
+    backgroundColor: tint(12, colors.warning),
   },
   warnText: {
     fontFamily: fonts.uiMedium,
     fontSize: 12,
-    color: colors.warning,
+    color: colors.warningText,
     textAlign: "center",
   },
   infoBanner: {
@@ -605,8 +607,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 16,
     borderRadius: 16,
-    backgroundColor: "#1E2724",
-    shadowColor: "#141E1A",
+    backgroundColor: colors.inverse,
+    shadowColor: colors.shadow,
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.3,
     shadowRadius: 16,
@@ -621,12 +623,12 @@ const styles = StyleSheet.create({
   toastLabel: {
     fontFamily: fonts.uiSemiBold,
     fontSize: 13,
-    color: "#fff",
+    color: colors.onInverse,
   },
   toastWord: {
     fontFamily: fonts.arabic,
     fontSize: 15,
-    color: "#FFB4AE",
+    color: colors.onInverseDanger,
     includeFontPadding: false,
   },
   slipCard: {
@@ -636,7 +638,7 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 20,
     backgroundColor: colors.card,
-    ...shadowFloat,
+    ...shadow.float,
   },
   slipKicker: {
     fontFamily: fonts.uiBold,
@@ -666,7 +668,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.arabic,
     fontSize: 22,
     lineHeight: 38,
-    color: colors.accent,
+    color: colors.accentText,
     includeFontPadding: false,
     writingDirection: "rtl",
   },
@@ -675,7 +677,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.uiSemiBold,
     fontSize: 14,
     lineHeight: 38,
-    color: colors.error,
+    color: colors.errorText,
   },
   slipActions: {
     flexDirection: "row",
@@ -698,11 +700,11 @@ const styles = StyleSheet.create({
   slipBtnText: {
     fontFamily: fonts.uiBold,
     fontSize: 14.5,
-    color: "#fff",
+    color: colors.onAccent,
   },
   slipBtnGhostText: {
     fontFamily: fonts.uiBold,
     fontSize: 14.5,
     color: colors.ink,
   },
-});
+}));

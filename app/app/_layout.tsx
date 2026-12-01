@@ -14,11 +14,13 @@ import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
 import { StatusBar } from "react-native";
-import { colors } from "../src/theme/colors";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { useTheme } from "../src/theme/theme";
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
+  const t = useTheme();
   const [loaded] = useFonts({
     NotoNaskhArabic_400Regular,
     NotoNaskhArabic_700Bold,
@@ -40,13 +42,13 @@ export default function RootLayout() {
   }
 
   return (
-    <>
-      <StatusBar barStyle="dark-content" />
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: t.c.bg }}>
+      <StatusBar barStyle={t.c.statusBar} />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: colors.bg },
-          headerTintColor: colors.text,
-          contentStyle: { backgroundColor: colors.bg },
+          headerStyle: { backgroundColor: t.c.bg },
+          headerTintColor: t.c.accentText,
+          contentStyle: { backgroundColor: t.c.bg },
           headerShadowVisible: false,
         }}
       >
@@ -68,6 +70,6 @@ export default function RootLayout() {
         />
         <Stack.Screen name="matn/[id]/listen" options={{ headerShown: false }} />
       </Stack>
-    </>
+    </GestureHandlerRootView>
   );
 }

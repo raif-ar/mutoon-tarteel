@@ -179,3 +179,26 @@ prototype's fake setTimeout-driven word advance.
 - Design's "draws further with every verse memorized" splash idea not
   implemented (native splash is static); could be done on a JS boot screen
   later.
+
+## Design revamp (2026-12-01, branch design/hig-revamp)
+
+Checklist
+- [x] HIG audit of every screen (docs/HIG_AUDIT.md)
+- [x] Tokens + theme hook + dark mode (docs/DESIGN_SYSTEM.md)
+- [x] Every screen on the tokens; recite trio renamed only (`t.legacy`)
+- [x] Simulator screenshots light/dark; review page https://claude.ai/artifact/22F66CMjGDThFAAvkGgZp4
+- [x] TestFlight build 7 (on top of a27c8cb, includes the mic fix)
+- [ ] Recite trio onto the type ramp and `Cta` once the engine work settles
+- [ ] Darker hero teal so the hero's small line reaches 4.5:1
+- [ ] Results and Review-with-slips seen on a device
+
+Decisions and deviations
+- No prototype round: Raif said not to wait for approvals. Six changes to approved looks are "Applied, awaiting Raif" on the review page.
+- Brand teal kept as the fill (#0C8C7E): white bold labels need 3:1 per the HIG, so no darker brand.
+- Section rows keep the leading chevron (right-to-left titles), against the audit's first suggestion.
+- Build 6 was uploaded from the pre-rebase base and held out of the tester group (no mic fix). Build 7 replaces it.
+
+Surprises
+- `withTiming` arithmetic in `useAnimatedStyle` hid every button in Release; typecheck passed.
+- Fresh worktree iOS build needed the pods iOS-15 plugin and the prebuilt ExpoModulesJSI slices with a recomputed `.build-hash`.
+- The iPhone 17 simulator is shared with the engine and Bustan threads (reinstalls, shutdowns, a Bustan deep-link prompt).

@@ -1,22 +1,15 @@
 import type { ReactNode } from "react";
-import {
-  StyleSheet,
-  Text,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
-import { colors } from "../../theme/colors";
-import { fonts } from "../../theme/fonts";
-import { shadowCard } from "../../theme/shadows";
+import { Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { makeStyles } from "../../theme/theme";
+import { scaleCap } from "../../theme/tokens";
 import { Press } from "./Press";
 
 interface CtaProps {
   label: string;
   onPress?: () => void;
-  /** "primary": accent fill, white label. "ghost": card fill, ink label. */
+  /** "primary": accent fill, the screen's main action. "secondary": card fill. */
   variant?: "primary" | "ghost";
-  /** "lg": 54 high, the main action of a screen. "sm": 46 high, for rows and cards. */
+  /** "lg": 52 high, the main action of a screen. "sm": 44 high, for rows and cards. */
   size?: "lg" | "sm";
   /** Shown before the label. The caller picks its colour to suit the variant. */
   icon?: ReactNode;
@@ -38,6 +31,7 @@ export function Cta({
   accessibilityLabel,
   style,
 }: CtaProps) {
+  const s = useStyles();
   const ghost = variant === "ghost";
   const small = size === "sm";
 
@@ -46,28 +40,23 @@ export function Cta({
       onPress={onPress}
       disabled={disabled}
       accessibilityLabel={accessibilityLabel ?? label}
-      // The wrapper carries the width: stretch also works under a parent that
-      // centers its children, and a row can override it with flex.
-      style={[styles.wrap, style]}
+      style={[s.wrap, style]}
     >
       <View
         style={[
-          styles.base,
-          small ? styles.sm : styles.lg,
-          ghost ? styles.ghost : styles.primary,
-          disabled && styles.disabled,
+          s.base,
+          small ? s.sm : s.lg,
+          ghost ? s.ghost : s.primary,
+          disabled && s.disabled,
         ]}
       >
         {icon}
         <Text
-          style={[
-            styles.label,
-            small && styles.labelSm,
-            ghost && styles.labelGhost,
-          ]}
+          style={[s.label, ghost && s.labelGhost]}
           numberOfLines={1}
           adjustsFontSizeToFit
           minimumFontScale={0.75}
+          maxFontSizeMultiplier={scaleCap.control}
         >
           {label}
         </Text>
@@ -76,53 +65,27 @@ export function Cta({
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    alignSelf: "stretch",
-  },
+const useStyles = makeStyles((t) => ({
+  wrap: { alignSelf: "stretch" },
   base: {
     flexDirection: "row",
     direction: "ltr",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: t.space.xs,
+    borderRadius: t.radius.md,
+    paddingHorizontal: t.space.md,
   },
-  lg: {
-    height: 54,
-    borderRadius: 27,
-    paddingHorizontal: 18,
-  },
-  sm: {
-    height: 46,
-    borderRadius: 15,
-    paddingHorizontal: 12,
-  },
-  primary: {
-    backgroundColor: colors.accent,
-    shadowColor: colors.accent,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 5,
-  },
-  ghost: {
-    backgroundColor: colors.card,
-    ...shadowCard,
-  },
-  disabled: {
-    opacity: 0.5,
-  },
+  lg: { minHeight: t.size.buttonLg },
+  sm: { minHeight: t.size.buttonMd },
+  primary: { backgroundColor: t.c.accent },
+  ghost: { backgroundColor: t.c.surface, ...t.shadow.card },
+  disabled: { opacity: 0.45 },
   label: {
+    ...t.type.headline,
     flexShrink: 1,
-    fontFamily: fonts.uiBold,
-    fontSize: 16,
-    color: "#fff",
+    color: t.c.onAccent,
     textAlign: "center",
   },
-  labelSm: {
-    fontSize: 14.5,
-  },
-  labelGhost: {
-    color: colors.ink,
-  },
-});
+  labelGhost: { color: t.c.label },
+}));

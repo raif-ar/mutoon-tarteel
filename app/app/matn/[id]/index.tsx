@@ -1,7 +1,8 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ArabicText } from "../../../src/components/ArabicText";
 import { HeadsetIcon, MicIcon } from "../../../src/components/MutoonIcons";
 import { SectionRow } from "../../../src/components/SectionRow";
 import { SectionSheet } from "../../../src/components/SectionSheet";
@@ -18,14 +19,15 @@ import {
   loadMatnCoverage,
   type MatnCoverage,
 } from "../../../src/lib/stats/progressStats";
-import { colors, tint } from "../../../src/theme/colors";
 import { fonts } from "../../../src/theme/fonts";
-import { shadowCard } from "../../../src/theme/shadows";
+import { makeStyles, useTheme } from "../../../src/theme/theme";
 
 export default function MatnScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const t = useTheme();
+  const s = useStyles();
   const matn = getMatn(id);
   const matnItem = useMemo(() => toMatnListItem(matn), [matn]);
   const sections = useMemo(() => getSectionRanges(matn), [matn]);
@@ -55,6 +57,8 @@ export default function MatnScreen() {
   const done = coverage?.linesDone ?? 0;
   const nextLine = coverage?.nextLine ?? 0;
   const fraction = total > 0 ? Math.min(1, done / total) : 0;
+  const pct = Math.round(fraction * 100);
+  const categoryKey = matnItem.category.toLowerCase() as keyof typeof t.c.category;
   // "Continue" only makes sense between the first recited line and the last.
   const midway = done > 0 && nextLine < total;
 
@@ -84,17 +88,21 @@ export default function MatnScreen() {
   };
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View style={[s.root, { paddingTop: insets.top }]}>
       <ScreenHeader />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + t.space.xl }}
       >
-        <View style={styles.top}>
-          <Text style={styles.titleAr}>{matnItem.titleAr}</Text>
-          <Text style={styles.title}>{matnItem.title}</Text>
-          <Text style={styles.by}>
+        <View style={s.top}>
+          <ArabicText size="title" inline style={s.titleAr}>
+            {matnItem.titleAr}
+          </ArabicText>
+          <Text style={s.title} accessibilityRole="header">
+            {matnItem.title}
+          </Text>
+          <Text style={s.by}>
             {matnItem.author} · {matnItem.category}
           </Text>
         </View>
@@ -103,33 +111,37 @@ export default function MatnScreen() {
             that has loaded they hold their place but stay out of sight, so
             the page never shows a zero that is not true. */}
         <View
-          style={coverage ? undefined : styles.pending}
+          style={coverage ? undefined : s.pending}
           pointerEvents={coverage ? "auto" : "none"}
           accessibilityElementsHidden={!coverage}
           importantForAccessibility={coverage ? "auto" : "no-hide-descendants"}
         >
-          <View style={styles.progress}>
-            <View style={styles.progressRow}>
-              <Text style={styles.progressText}>
-                <Text style={styles.progressNum}>{done}</Text> of {total} lines
+          <View style={s.progress}>
+            <View style={s.progressRow}>
+              <Text style={s.progressText}>
+                <Text style={s.progressNum}>{done}</Text> of {total} lines
                 recited
               </Text>
-              <Text style={styles.progressText}>
-                {Math.round(fraction * 100)}%
-              </Text>
+              <Text style={s.progressText}>{pct}%</Text>
             </View>
-            <View style={styles.bar}>
+            <View
+              style={s.bar}
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel="Lines recited"
+              accessibilityValue={{ min: 0, max: 100, now: pct }}
+            >
               <View
-                style={[styles.barFill, { width: `${fraction * 100}%` }]}
+                style={[s.barFill, { width: `${fraction * 100}%` }]}
               />
             </View>
           </View>
 
-          <View style={styles.actions}>
+          <View style={s.actions}>
             <Cta
               size="sm"
-              style={styles.actionMain}
-              icon={<MicIcon size={17} />}
+              style={s.actionMain}
+              icon={<MicIcon size={t.size.iconSm} />}
               label={
                 midway ? `Continue · line ${nextLine + 1}` : "Start reciting"
               }
@@ -139,8 +151,8 @@ export default function MatnScreen() {
             <Cta
               size="sm"
               variant="ghost"
-              style={styles.actionSide}
-              icon={<HeadsetIcon size={17} />}
+              style={s.actionSide}
+              icon={<HeadsetIcon size={t.size.iconSm} />}
               label="Listen"
               onPress={listen}
               disabled={total === 0}
@@ -150,8 +162,10 @@ export default function MatnScreen() {
 
         {sections.length > 0 ? (
           <>
-            <Text style={styles.sectionsLabel}>Sections</Text>
-            <View style={styles.list}>
+            <Text style={s.sectionsLabel} accessibilityRole="header">
+              Sections
+            </Text>
+            <View style={s.list}>
               {sections.map((section, i) => (
                 <SectionRow
                   key={section.id}
@@ -159,7 +173,8 @@ export default function MatnScreen() {
                   from={section.from}
                   to={section.to}
                   done={coverage?.sections[i]?.done}
-                  color={matnItem.accentColor}
+                  color={t.c.category[categoryKey]}
+                  textColor={t.c.categoryText[categoryKey]}
                   onPress={() => setOpenSection(section)}
                 />
               ))}
@@ -177,99 +192,89 @@ export default function MatnScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   root: {
     flex: 1,
-    backgroundColor: colors.bg,
+    backgroundColor: t.c.bg,
     direction: "ltr",
   },
   top: {
     alignItems: "center",
-    paddingTop: 4,
-    paddingHorizontal: 20,
+    paddingTop: t.space.xxs,
+    paddingHorizontal: t.space.gutter,
   },
   titleAr: {
-    fontFamily: fonts.arabicBold,
-    fontSize: 30,
-    lineHeight: 51,
-    color: colors.ink,
     textAlign: "center",
-    writingDirection: "rtl",
-    includeFontPadding: false,
   },
   title: {
+    ...t.type.headline,
     fontFamily: fonts.uiBold,
-    fontSize: 17,
-    color: colors.ink,
-    letterSpacing: -0.2,
+    color: t.c.label,
     textAlign: "center",
   },
   by: {
-    fontFamily: fonts.ui,
-    fontSize: 12.5,
-    color: colors.textMuted,
-    marginTop: 3,
+    ...t.type.footnote,
+    color: t.c.labelSecondary,
+    marginTop: t.space.xxs,
     textAlign: "center",
   },
   pending: { opacity: 0 },
   progress: {
-    marginTop: 16,
-    marginHorizontal: 20,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    backgroundColor: colors.card,
-    ...shadowCard,
+    marginTop: t.space.md,
+    marginHorizontal: t.space.gutter,
+    paddingVertical: t.space.sm,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surface,
+    ...t.shadow.card,
   },
   progressRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 12,
+    gap: t.space.sm,
   },
   progressText: {
+    ...t.type.footnote,
     fontFamily: fonts.uiSemiBold,
-    fontSize: 12.5,
-    color: colors.textMuted,
+    color: t.c.labelSecondary,
     fontVariant: ["tabular-nums"],
   },
   progressNum: {
     fontFamily: fonts.uiBold,
-    color: colors.ink,
+    color: t.c.label,
   },
   bar: {
     height: 6,
-    borderRadius: 3,
-    marginTop: 9,
-    backgroundColor: tint(10),
+    borderRadius: t.radius.full,
+    marginTop: t.space.xs,
+    backgroundColor: t.c.accentFill,
     overflow: "hidden",
   },
   barFill: {
     height: "100%",
-    borderRadius: 3,
-    backgroundColor: colors.accent,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.accent,
   },
   actions: {
     flexDirection: "row",
-    gap: 9,
-    paddingTop: 12,
-    paddingHorizontal: 20,
+    gap: t.space.xs,
+    paddingTop: t.space.sm,
+    paddingHorizontal: t.space.gutter,
   },
   actionMain: { flex: 1.6 },
   actionSide: { flex: 1 },
+  // Rule 10: footnote semibold, sentence case, 8pt above the group.
   sectionsLabel: {
-    marginTop: 22,
-    marginHorizontal: 24,
-    marginBottom: 8,
-    fontFamily: fonts.uiBold,
-    fontSize: 12,
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-    color: colors.textMuted,
+    ...t.type.footnote,
+    fontFamily: fonts.uiSemiBold,
+    color: t.c.labelSecondary,
+    marginTop: t.space.xl,
+    marginHorizontal: t.space.xl,
+    marginBottom: t.space.xs,
   },
   list: {
-    gap: 9,
-    paddingTop: 2,
-    paddingHorizontal: 20,
+    gap: t.space.xs,
+    paddingHorizontal: t.space.gutter,
   },
-});
+}));

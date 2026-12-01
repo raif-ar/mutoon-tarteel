@@ -8,9 +8,9 @@ import {
 } from "react-native";
 import { BlurView } from "expo-blur";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, tint } from "../theme/colors";
+import { haptic } from "../theme/haptics";
+import { makeStyles, useTheme } from "../theme/theme";
 import { fonts } from "../theme/fonts";
-import { shadowFloat } from "../theme/shadows";
 import { EyeIcon, EyeOffIcon, HintIcon, MicIcon, StopIcon } from "./MutoonIcons";
 import { Press } from "./ui/Press";
 
@@ -52,6 +52,7 @@ function litBars(rms: number): number {
 }
 
 function InputMeter({ rms, low }: { rms: number; low: boolean }) {
+  const styles = useStyles();
   const lit = litBars(rms);
   return (
     <View style={styles.meterWrap} accessibilityLabel="Microphone input level">
@@ -83,6 +84,8 @@ export function ReciteToolbar({
   onPeek,
   onFinish,
 }: ReciteToolbarProps) {
+  const styles = useStyles();
+  const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const bottom = Math.max(insets.bottom, 14) + 10;
@@ -94,7 +97,7 @@ export function ReciteToolbar({
   return (
     <View style={[styles.capsule, { bottom }]}>
       {Platform.OS === "ios" ? (
-        <BlurView intensity={40} tint="light" style={StyleSheet.absoluteFill} />
+        <BlurView intensity={40} tint={c.blurTint} style={StyleSheet.absoluteFill} />
       ) : null}
       <View style={styles.row}>
         {/* timer + live level */}
@@ -125,12 +128,12 @@ export function ReciteToolbar({
         </Pressable>
 
         {/* mic */}
-        <Press onPress={onToggleListen} scale={0.9} accessibilityLabel={listening ? "Stop listening" : "Start listening"}>
+        <Press onPress={() => { haptic.tap(); onToggleListen(); }} scale={0.9} accessibilityLabel={listening ? "Stop listening" : "Start listening"}>
           <View style={[styles.micBtn, listening && styles.micBtnActive]}>
             {listening ? (
-              <StopIcon size={20} color="#fff" />
+              <StopIcon size={20} />
             ) : (
-              <MicIcon size={22} color="#fff" />
+              <MicIcon size={22} />
             )}
           </View>
         </Press>
@@ -162,7 +165,7 @@ export function ReciteToolbar({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ legacy: colors, tint, shadow }) => ({
   capsule: {
     position: "absolute",
     left: 16,
@@ -173,7 +176,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.capsuleBorder,
     overflow: Platform.OS === "ios" ? "hidden" : "visible",
-    ...shadowFloat,
+    ...shadow.float,
   },
   row: {
     flex: 1,
@@ -260,7 +263,7 @@ const styles = StyleSheet.create({
   accuracyText: {
     fontFamily: fonts.uiBold,
     fontSize: 13.5,
-    color: colors.accent,
+    color: colors.accentText,
     fontVariant: ["tabular-nums"],
   },
   finishText: {
@@ -269,6 +272,6 @@ const styles = StyleSheet.create({
     color: colors.ink,
   },
   finishTextDisabled: {
-    color: colors.faint,
+    color: colors.textMuted,
   },
-});
+}));

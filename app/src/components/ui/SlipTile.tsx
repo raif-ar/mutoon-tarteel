@@ -1,6 +1,6 @@
-import { StyleSheet, Text, View } from "react-native";
-import { colors } from "../../theme/colors";
-import { fonts } from "../../theme/fonts";
+import { Text, View } from "react-native";
+import { makeStyles } from "../../theme/theme";
+import { scaleCap } from "../../theme/tokens";
 
 interface SlipTileProps {
   /** The Arabic word that slipped. */
@@ -11,17 +11,13 @@ interface SlipTileProps {
 
 /** Small red tile showing a slipped word. */
 export function SlipTile({ word, size = 40 }: SlipTileProps) {
+  const s = useStyles();
   return (
-    <View
-      style={[
-        styles.tile,
-        { width: size, height: size, borderRadius: Math.round(size * 0.325) },
-      ]}
-    >
+    <View style={[s.tile, { width: size, height: size }]}>
       {/* Longer words are wider than the tile at full size, so they scale down to fit. */}
       <Text
-        style={[styles.word, { fontSize: size * 0.375 }]}
-        allowFontScaling={false}
+        style={s.word}
+        maxFontSizeMultiplier={scaleCap.control}
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.6}
@@ -32,19 +28,20 @@ export function SlipTile({ word, size = 40 }: SlipTileProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   tile: {
     flexShrink: 0,
-    paddingHorizontal: 3,
-    backgroundColor: "rgba(217,83,74,0.08)",
+    paddingHorizontal: t.space.xxs,
+    borderRadius: t.radius.md,
+    backgroundColor: t.c.dangerFill,
     alignItems: "center",
     justifyContent: "center",
   },
   word: {
-    fontFamily: fonts.arabic,
-    color: colors.error,
+    ...t.arabic.inline,
+    color: t.c.dangerText,
     textAlign: "center",
     writingDirection: "rtl",
     includeFontPadding: false,
   },
-});
+}));

@@ -2,16 +2,18 @@ import { useEffect } from "react";
 import { View } from "react-native";
 import Animated, {
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
   withTiming,
   Easing,
 } from "react-native-reanimated";
-import { colors } from "../../theme/colors";
+import { useTheme } from "../../theme/theme";
 
 interface WaveformProps {
   active: boolean;
+  /** Defaults to the accent. */
   color?: string;
   bars?: number;
   height?: number;
@@ -32,8 +34,14 @@ function Bar({
   index: number;
 }) {
   const scale = useSharedValue(0.3);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
+    if (reduceMotion) {
+      // A still, mid-height bar says "listening" without the motion.
+      scale.value = active ? 0.65 : 0.3;
+      return;
+    }
     if (active) {
       const duration = (800 + (index % 3) * 250) / 2;
       scale.value = withRepeat(
@@ -49,7 +57,7 @@ function Bar({
         easing: Easing.bezier(0.16, 1, 0.3, 1),
       });
     }
-  }, [active, index, scale]);
+  }, [active, index, scale, reduceMotion]);
 
   const style = useAnimatedStyle(() => ({
     transform: [{ scaleY: scale.value }],
@@ -73,11 +81,13 @@ function Bar({
 /** Live waveform bars while listening — the redesign's M2Waveform. */
 export function Waveform({
   active,
-  color = colors.accent,
+  color,
   bars = 5,
   height = 16,
   width = 3,
 }: WaveformProps) {
+  const t = useTheme();
+  const fill = color ?? t.c.accent;
   return (
     <View
       style={{
@@ -91,7 +101,7 @@ export function Waveform({
         <Bar
           key={i}
           active={active}
-          color={color}
+          color={fill}
           height={height}
           width={width}
           index={i}

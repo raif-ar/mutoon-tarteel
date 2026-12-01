@@ -1,11 +1,20 @@
 import type { ReactNode } from "react";
-import { Pressable, type StyleProp, type ViewStyle } from "react-native";
+import {
+  Pressable,
+  type AccessibilityRole,
+  type AccessibilityState,
+  type Insets,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import Animated, {
+  Easing,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
-  Easing,
 } from "react-native-reanimated";
+import { motion } from "../../theme/tokens";
 
 interface PressProps {
   children: ReactNode;
@@ -14,13 +23,19 @@ interface PressProps {
   scale?: number;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
-  hitSlop?: number;
+  hitSlop?: number | Insets;
   accessibilityLabel?: string;
+  accessibilityHint?: string;
+  accessibilityRole?: AccessibilityRole;
+  accessibilityState?: AccessibilityState;
 }
 
-const EASE = Easing.bezier(0.32, 0.72, 0, 1);
+const EASE = Easing.bezier(...motion.ease);
 
-/** Press wrapper: scales down on touch and springs back — the redesign's M2Press. */
+/**
+ * Press wrapper: scales down on touch and springs back. Under Reduce Motion it
+ * dims instead of scaling (HIG: replace scale with a fade).
+ */
 export function Press({
   children,
   onPress,
@@ -29,19 +44,19 @@ export function Press({
   style,
   hitSlop,
   accessibilityLabel,
+  accessibilityHint,
+  accessibilityRole = "button",
+  accessibilityState,
 }: PressProps) {
   const pressed = useSharedValue(0);
+  const reduceMotion = useReducedMotion();
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        scale: withTiming(pressed.value ? scale : 1, {
-          duration: 220,
-          easing: EASE,
-        }),
-      },
-    ],
-  }));
+  const animatedStyle = useAnimatedStyle(() => {
+    const timing = { duration: motion.press, easing: EASE };
+    return reduceMotion
+      ? { opacity: withTiming(pressed.value ? 0.7 : 1, timing) }
+      : { transform: [{ scale: withTiming(pressed.value ? scale : 1, timing) }] };
+  });
 
   return (
     <Pressable
@@ -50,8 +65,10 @@ export function Press({
       onPressOut={() => (pressed.value = 0)}
       disabled={disabled}
       hitSlop={hitSlop}
-      accessibilityRole="button"
+      accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
+      accessibilityState={{ disabled: !!disabled, ...accessibilityState }}
       style={style}
     >
       <Animated.View style={animatedStyle}>{children}</Animated.View>

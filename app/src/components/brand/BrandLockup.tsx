@@ -1,21 +1,24 @@
-import { StyleSheet, Text, View } from "react-native";
-import { colors } from "../../theme/colors";
+import { Text, View } from "react-native";
 import { fonts } from "../../theme/fonts";
+import { makeStyles, useTheme } from "../../theme/theme";
 import { WhorlMark } from "./WhorlMark";
 
 interface BrandWordmarkProps {
-  /** Font size of the wordmark text. */
+  /** Font size of the wordmark text (a logo size, not a text style). */
   size?: number;
-  /** Light treatment for dark surfaces. */
+  /** For accent surfaces: the wordmark takes the on-accent colour. */
   light?: boolean;
 }
 
-/** The "Mutoon" wordmark. */
+/** The "Mutoon" wordmark. A logo, so it keeps its size under Dynamic Type. */
 export function BrandWordmark({ size = 24, light }: BrandWordmarkProps) {
+  const t = useTheme();
+  const s = useStyles();
   return (
     <Text
-      style={[styles.wordmark, { fontSize: size, color: light ? "#fff" : colors.ink }]}
-      allowFontScaling={false}
+      style={[s.wordmark, { fontSize: size, color: light ? t.c.onAccent : t.c.label }]}
+      maxFontSizeMultiplier={1}
+      accessibilityRole="text"
     >
       Mutoon
     </Text>
@@ -28,13 +31,15 @@ interface BrandLockupProps {
   light?: boolean;
 }
 
-/** Primary lockup — the whorl mark beside the Mutoon wordmark. */
+/** Primary lockup: the whorl mark beside the Mutoon wordmark. */
 export function BrandLockup({ size = 36, light }: BrandLockupProps) {
+  const t = useTheme();
+  const s = useStyles();
   return (
-    <View style={styles.row}>
+    <View style={s.row}>
       <WhorlMark
         size={size}
-        color={light ? "#fff" : colors.accent}
+        color={light ? t.c.onAccent : t.c.accent}
         strokeWidth={5}
         variant="full"
       />
@@ -43,15 +48,15 @@ export function BrandLockup({ size = 36, light }: BrandLockupProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: t.space.xs,
   },
   wordmark: {
     fontFamily: fonts.brand,
     letterSpacing: -0.5,
     includeFontPadding: false,
   },
-});
+}));

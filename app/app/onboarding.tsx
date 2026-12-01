@@ -1,12 +1,6 @@
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import {
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
   useAnimatedStyle,
@@ -14,6 +8,7 @@ import Animated, {
   withTiming,
   Easing,
   FadeInDown,
+  useReducedMotion,
 } from "react-native-reanimated";
 import {
   CheckIcon,
@@ -25,14 +20,16 @@ import {
 } from "../src/components/MutoonIcons";
 import { BrandWordmark } from "../src/components/brand/BrandLockup";
 import { AnimatedWhorlMark } from "../src/components/brand/WhorlMark";
+import { Cta } from "../src/components/ui/Cta";
 import { Press } from "../src/components/ui/Press";
 import { getSettings, setSetting } from "../src/lib/db/database";
 import { requestMicPermission } from "../src/lib/recite/audioCapture";
-import { colors, tint } from "../src/theme/colors";
-import { fonts } from "../src/theme/fonts";
-import { shadowCard } from "../src/theme/shadows";
+import { haptic } from "../src/theme/haptics";
+import { makeStyles, useTheme } from "../src/theme/theme";
+import { motion, scaleCap } from "../src/theme/tokens";
 
-const EASE = Easing.bezier(0.32, 0.72, 0, 1);
+const EASE = Easing.bezier(...motion.ease);
+const STEPS = 4;
 
 const GOALS = [
   { minutes: 5, label: "Relaxed" },
@@ -67,6 +64,12 @@ export default function OnboardingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const t = useTheme();
+  const s = useStyles();
+  // Reduce Motion: no entrance animations and no sliding between steps.
+  const reduceMotion = useReducedMotion();
+  const enter = <A,>(animation: A): A | undefined =>
+    reduceMotion ? undefined : animation;
   const [step, setStep] = useState(0);
   const [goal, setGoal] = useState(10);
   const [asking, setAsking] = useState(false);
@@ -99,11 +102,14 @@ export default function OnboardingScreen() {
 
   const goTo = (next: number) => {
     setStep(next);
-    offset.value = withTiming(next * width, { duration: 600, easing: EASE });
+    offset.value = reduceMotion
+      ? next * width
+      : withTiming(next * width, { duration: 600, easing: EASE });
   };
 
   const pickGoal = (minutes: number) => {
     goalPicked.current = true;
+    if (minutes !== goal) haptic.select();
     setGoal(minutes);
     // A failed save must not hold up leaving the intro.
     goalWrite.current = setSetting("dailyGoalMin", String(minutes)).catch(
@@ -132,47 +138,59 @@ export default function OnboardingScreen() {
   return (
     <View
       style={[
-        styles.root,
-        { paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, 20) },
+        s.root,
+        {
+          paddingTop: insets.top,
+          paddingBottom: Math.max(insets.bottom, t.space.lg),
+        },
       ]}
     >
       {/* Skip */}
-      <View style={styles.skipRow}>
-        <Press onPress={finish} style={styles.skipBtn}>
-          <Text style={styles.skipText}>Skip</Text>
+      <View style={s.skipRow}>
+        <Press
+          onPress={finish}
+          style={s.skipBtn}
+          accessibilityLabel="Skip the intro"
+        >
+          <Text style={s.skipText} maxFontSizeMultiplier={scaleCap.control}>
+            Skip
+          </Text>
         </Press>
       </View>
 
       {/* Slide track */}
-      <View style={styles.trackClip}>
+      <View style={s.trackClip}>
         <Animated.View
-          style={[styles.track, { width: width * 4 }, trackStyle]}
+          style={[s.track, { width: width * STEPS }, trackStyle]}
         >
           {/* 1 — Welcome */}
-          <View style={[styles.slide, styles.slideCenter, { width }]}>
+          <View style={[s.slide, s.slideCenter, { width }]}>
             {step === 0 ? (
               <>
                 <Animated.View
-                  entering={FadeInDown.duration(600).easing(
-                    Easing.bezier(0.16, 1, 0.3, 1).factory()
+                  entering={enter(
+                    FadeInDown.duration(600).easing(
+                      Easing.bezier(0.16, 1, 0.3, 1).factory()
+                    )
                   )}
-                  style={styles.logoTile}
+                  style={s.logoTile}
                 >
                   {/* The mark writes itself — like the pen writing the م. */}
-                  <AnimatedWhorlMark size={64} delay={500} />
+                  <AnimatedWhorlMark size={64} delay={500} color={t.c.accent} />
                 </Animated.View>
-                <Animated.View entering={FadeInDown.delay(60).duration(550)}>
+                <Animated.View entering={enter(FadeInDown.delay(60).duration(550))}>
                   <BrandWordmark size={26} />
                 </Animated.View>
                 <Animated.Text
-                  entering={FadeInDown.delay(100).duration(550)}
-                  style={styles.welcomeTitle}
+                  entering={enter(FadeInDown.delay(100).duration(550))}
+                  style={s.welcomeTitle}
+                  accessibilityRole="header"
                 >
                   Memorize the mutoon,{"\n"}line by line
                 </Animated.Text>
                 <Animated.Text
-                  entering={FadeInDown.delay(200).duration(550)}
-                  style={styles.welcomeSub}
+                  entering={enter(FadeInDown.delay(200).duration(550))}
+                  style={s.welcomeSub}
                 >
                   The classical texts of Tajweed, Aqeedah and Hadith — memorized
                   with your voice.
@@ -185,37 +203,40 @@ export default function OnboardingScreen() {
           {/* Scrolls when the four rows do not fit (small phones, large text). */}
           <ScrollView
             style={{ width }}
-            contentContainerStyle={[styles.slide, styles.slideScroll]}
+            contentContainerStyle={[s.slide, s.slideScroll]}
             alwaysBounceVertical={false}
             showsVerticalScrollIndicator={false}
           >
             {step === 1 ? (
               <>
                 <Animated.Text
-                  entering={FadeInDown.duration(550)}
-                  style={styles.stepTitle}
+                  entering={enter(FadeInDown.duration(550))}
+                  style={s.stepTitle}
+                  accessibilityRole="header"
                 >
                   Recite.{"\n"}We follow along.
                 </Animated.Text>
                 <Animated.Text
-                  entering={FadeInDown.delay(80).duration(550)}
-                  style={styles.stepSub}
+                  entering={enter(FadeInDown.delay(80).duration(550))}
+                  style={s.stepSub}
                 >
                   Recite from memory and watch each word light up as you go.
                 </Animated.Text>
-                <View style={styles.featureList}>
+                <View style={s.featureList}>
                   {FEATURES.map(({ Icon, title, sub }, i) => (
                     <Animated.View
                       key={title}
-                      entering={FadeInDown.delay(150 + i * 90).duration(550)}
-                      style={styles.featureRow}
+                      entering={enter(FadeInDown.delay(150 + i * 90).duration(550))}
+                      style={s.featureRow}
+                      accessible
+                      accessibilityLabel={`${title}. ${sub}`}
                     >
-                      <View style={styles.featureIcon}>
-                        <Icon size={21} color={colors.accent} />
+                      <View style={s.featureIcon}>
+                        <Icon size={t.size.icon} color={t.c.accent} />
                       </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.featureTitle}>{title}</Text>
-                        <Text style={styles.featureSub}>{sub}</Text>
+                      <View style={s.featureBody}>
+                        <Text style={s.featureTitle}>{title}</Text>
+                        <Text style={s.featureSub}>{sub}</Text>
                       </View>
                     </Animated.View>
                   ))}
@@ -225,59 +246,66 @@ export default function OnboardingScreen() {
           </ScrollView>
 
           {/* 3 — Daily goal */}
-          <View style={[styles.slide, { width }]}>
+          <View style={[s.slide, { width }]}>
             {step === 2 ? (
               <>
                 <Animated.Text
-                  entering={FadeInDown.duration(550)}
-                  style={styles.stepTitle}
+                  entering={enter(FadeInDown.duration(550))}
+                  style={s.stepTitle}
+                  accessibilityRole="header"
                 >
                   Set your daily pace
                 </Animated.Text>
                 <Animated.Text
-                  entering={FadeInDown.delay(80).duration(550)}
-                  style={styles.stepSub}
+                  entering={enter(FadeInDown.delay(80).duration(550))}
+                  style={s.stepSub}
                 >
                   You can change this anytime.
                 </Animated.Text>
-                <View style={styles.featureList}>
+                <View style={s.featureList} accessibilityRole="radiogroup">
                   {GOALS.map(({ minutes, label }, i) => {
                     const selected = goal === minutes;
                     return (
                       <Animated.View
                         key={minutes}
-                        entering={FadeInDown.delay(140 + i * 70).duration(550)}
+                        entering={enter(FadeInDown.delay(140 + i * 70).duration(550))}
                       >
-                        <Press onPress={() => pickGoal(minutes)} scale={0.98}>
+                        <Press
+                          onPress={() => pickGoal(minutes)}
+                          scale={0.98}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected }}
+                          accessibilityLabel={`${minutes} minutes a day, ${label}`}
+                        >
                           <View
                             style={[
-                              styles.goalRow,
-                              selected && styles.goalRowSelected,
+                              s.goalRow,
+                              selected && s.goalRowSelected,
                             ]}
                           >
-                            <View style={styles.goalLeft}>
-                              <Text style={styles.goalMinutes}>
+                            <View style={s.goalLeft}>
+                              <Text style={s.goalMinutes}>
                                 {minutes} min
                               </Text>
-                              <Text style={styles.goalPerDay}> / day</Text>
+                              <Text style={s.goalPerDay}> / day</Text>
                             </View>
-                            <View style={styles.goalRight}>
+                            <View style={s.goalRight}>
                               <Text
                                 style={[
-                                  styles.goalLabel,
-                                  selected && styles.goalLabelSelected,
+                                  s.goalLabel,
+                                  selected && s.goalLabelSelected,
                                 ]}
                               >
                                 {label}
                               </Text>
                               <View
                                 style={[
-                                  styles.radio,
-                                  selected && styles.radioSelected,
+                                  s.radio,
+                                  selected && s.radioSelected,
                                 ]}
                               >
                                 {selected ? (
-                                  <CheckIcon size={11} color="#fff" />
+                                  <CheckIcon size={11} color={t.c.onAccent} />
                                 ) : null}
                               </View>
                             </View>
@@ -292,26 +320,27 @@ export default function OnboardingScreen() {
           </View>
 
           {/* 4 — Microphone */}
-          <View style={[styles.slide, styles.slideCenter, { width }]}>
+          <View style={[s.slide, s.slideCenter, { width }]}>
             {step === 3 ? (
               <>
                 <Animated.View
-                  entering={FadeInDown.duration(550)}
-                  style={styles.micHalo}
+                  entering={enter(FadeInDown.duration(550))}
+                  style={s.micHalo}
                 >
-                  <View style={styles.micArt}>
-                    <MicIcon size={46} color={colors.accent} />
+                  <View style={s.micArt}>
+                    <MicIcon size={46} color={t.c.accent} />
                   </View>
                 </Animated.View>
                 <Animated.Text
-                  entering={FadeInDown.delay(80).duration(550)}
-                  style={[styles.stepTitle, styles.textCenter]}
+                  entering={enter(FadeInDown.delay(80).duration(550))}
+                  style={[s.stepTitle, s.textCenter]}
+                  accessibilityRole="header"
                 >
                   Allow the microphone
                 </Animated.Text>
                 <Animated.Text
-                  entering={FadeInDown.delay(160).duration(550)}
-                  style={[styles.welcomeSub, styles.micSub]}
+                  entering={enter(FadeInDown.delay(160).duration(550))}
+                  style={[s.welcomeSub, s.micSub]}
                 >
                   Mutoon listens only while you recite. Your voice stays on
                   your phone and is never uploaded.
@@ -323,52 +352,48 @@ export default function OnboardingScreen() {
       </View>
 
       {/* Footer */}
-      <View style={styles.footer}>
-        <View style={styles.dots}>
-          {[0, 1, 2, 3].map((i) => (
+      <View style={s.footer}>
+        <View
+          style={s.dots}
+          accessible
+          accessibilityLabel={`Step ${step + 1} of ${STEPS}`}
+        >
+          {Array.from({ length: STEPS }, (_, i) => (
             <View
               key={i}
-              style={[styles.dot, i === step && styles.dotActive]}
+              style={[s.dot, i === step && s.dotActive]}
             />
           ))}
         </View>
-        <Press
-          onPress={next}
-          scale={0.97}
-          disabled={asking}
-          style={{ width: "100%" }}
-        >
-          <View style={styles.cta}>
-            <Text style={styles.ctaText}>
-              {step === 3 ? "Allow microphone" : "Continue"}
-            </Text>
-          </View>
-        </Press>
+        {/* HIG: the button before a permission prompt never says "Allow". */}
+        <Cta label="Continue" onPress={next} disabled={asking} size="lg" />
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   root: {
     flex: 1,
-    backgroundColor: colors.bg,
+    backgroundColor: t.c.bg,
     direction: "ltr",
   },
   skipRow: {
     flexDirection: "row",
     justifyContent: "flex-end",
-    paddingHorizontal: 20,
-    paddingTop: 4,
+    paddingHorizontal: t.space.sm,
   },
   skipBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+    minHeight: t.size.minTarget,
+    minWidth: t.size.minTarget,
+    paddingHorizontal: t.space.xs,
+    alignItems: "center",
+    justifyContent: "center",
   },
   skipText: {
-    fontFamily: fonts.uiSemiBold,
-    fontSize: 14,
-    color: colors.textMuted,
+    ...t.type.subhead,
+    fontFamily: t.type.callout.fontFamily,
+    color: t.c.labelSecondary,
   },
   trackClip: {
     flex: 1,
@@ -380,11 +405,11 @@ const styles = StyleSheet.create({
   },
   slide: {
     justifyContent: "center",
-    paddingHorizontal: 28,
+    paddingHorizontal: t.space.xl,
   },
   slideScroll: {
     flexGrow: 1,
-    paddingVertical: 12,
+    paddingVertical: t.space.sm,
   },
   slideCenter: {
     alignItems: "center",
@@ -392,46 +417,36 @@ const styles = StyleSheet.create({
   logoTile: {
     width: 96,
     height: 96,
-    borderRadius: 30,
-    backgroundColor: tint(10),
+    borderRadius: t.radius.xl,
+    backgroundColor: t.c.accentFill,
     borderWidth: 1.5,
-    borderColor: tint(22),
+    borderColor: t.c.accentFillStrong,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 16,
+    marginBottom: t.space.md,
   },
   welcomeTitle: {
-    marginTop: 12,
-    fontFamily: fonts.uiBold,
-    fontSize: 30,
-    color: colors.ink,
-    letterSpacing: -0.7,
-    lineHeight: 35,
+    ...t.type.title1,
+    marginTop: t.space.sm,
+    color: t.c.label,
     textAlign: "center",
   },
   welcomeSub: {
-    fontFamily: fonts.ui,
-    fontSize: 15.5,
-    color: colors.textMuted,
-    marginTop: 14,
-    lineHeight: 24,
+    ...t.type.body,
+    color: t.c.labelSecondary,
+    marginTop: t.space.sm,
     maxWidth: 300,
     textAlign: "center",
   },
   stepTitle: {
-    fontFamily: fonts.uiBold,
-    fontSize: 28,
-    color: colors.ink,
-    letterSpacing: -0.6,
-    lineHeight: 33,
-    marginBottom: 8,
+    ...t.type.title1,
+    color: t.c.label,
+    marginBottom: t.space.xs,
   },
   stepSub: {
-    fontFamily: fonts.ui,
-    fontSize: 15,
-    color: colors.textMuted,
-    lineHeight: 22,
-    marginBottom: 26,
+    ...t.type.body,
+    color: t.c.labelSecondary,
+    marginBottom: t.space.xl,
   },
   textCenter: {
     textAlign: "center",
@@ -441,15 +456,15 @@ const styles = StyleSheet.create({
   micHalo: {
     width: 140,
     height: 140,
-    borderRadius: 70,
+    borderRadius: t.radius.full,
     borderWidth: 14,
-    borderColor: tint(5),
-    marginBottom: 12,
+    borderColor: t.c.accentFill,
+    marginBottom: t.space.sm,
   },
   micArt: {
     flex: 1,
-    borderRadius: 56,
-    backgroundColor: tint(10),
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.accentFillStrong,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -457,131 +472,110 @@ const styles = StyleSheet.create({
     marginTop: 0,
   },
   featureList: {
-    gap: 10,
+    gap: t.space.xs,
   },
   featureRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    backgroundColor: colors.card,
-    borderRadius: 18,
-    ...shadowCard,
+    gap: t.space.sm,
+    paddingVertical: t.space.sm,
+    paddingHorizontal: t.space.md,
+    backgroundColor: t.c.surface,
+    borderRadius: t.radius.lg,
+    ...t.shadow.card,
   },
   featureIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
+    width: t.size.minTarget,
+    height: t.size.minTarget,
+    borderRadius: t.radius.md,
     flexShrink: 0,
-    backgroundColor: tint(9),
+    backgroundColor: t.c.accentFill,
     alignItems: "center",
     justifyContent: "center",
   },
+  featureBody: { flex: 1 },
   featureTitle: {
-    fontFamily: fonts.uiBold,
-    fontSize: 15,
-    color: colors.ink,
+    ...t.type.headline,
+    color: t.c.label,
   },
   featureSub: {
-    fontFamily: fonts.ui,
-    fontSize: 12.5,
-    color: colors.textMuted,
-    marginTop: 1,
+    ...t.type.footnote,
+    color: t.c.labelSecondary,
   },
   goalRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingVertical: 15,
-    paddingHorizontal: 18,
-    borderRadius: 18,
-    backgroundColor: colors.card,
+    minHeight: t.size.row,
+    paddingVertical: t.space.sm,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surface,
     borderWidth: 1.5,
-    borderColor: colors.divider,
-    ...shadowCard,
+    borderColor: t.c.separator,
+    ...t.shadow.card,
   },
   goalRowSelected: {
-    borderColor: colors.accent,
-    backgroundColor: tint(6, colors.accent),
+    borderColor: t.c.accent,
+    backgroundColor: t.c.accentFill,
   },
   goalLeft: {
     flexDirection: "row",
     alignItems: "baseline",
   },
   goalMinutes: {
-    fontFamily: fonts.uiBold,
-    fontSize: 16,
-    color: colors.ink,
+    ...t.type.headline,
+    color: t.c.label,
   },
   goalPerDay: {
-    fontFamily: fonts.ui,
-    fontSize: 13,
-    color: colors.textMuted,
-    marginLeft: 4,
+    ...t.type.footnote,
+    color: t.c.labelSecondary,
+    marginLeft: t.space.xxs,
   },
   goalRight: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: t.space.xs,
   },
   goalLabel: {
-    fontFamily: fonts.uiSemiBold,
-    fontSize: 13,
-    color: colors.faint,
+    ...t.type.footnote,
+    fontFamily: t.type.callout.fontFamily,
+    color: t.c.labelSecondary,
   },
   goalLabelSelected: {
-    color: colors.accent,
+    color: t.c.accentText,
   },
   radio: {
     width: 20,
     height: 20,
-    borderRadius: 10,
+    borderRadius: t.radius.full,
     borderWidth: 1.5,
-    borderColor: colors.border,
+    borderColor: t.c.icon,
     alignItems: "center",
     justifyContent: "center",
   },
   radioSelected: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
+    backgroundColor: t.c.accent,
+    borderColor: t.c.accent,
   },
   footer: {
-    paddingHorizontal: 28,
-    paddingTop: 18,
-    gap: 22,
+    paddingHorizontal: t.space.xl,
+    paddingTop: t.space.md,
+    gap: t.space.lg,
     alignItems: "center",
   },
   dots: {
     flexDirection: "row",
-    gap: 6,
+    gap: t.space.xxs,
   },
   dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: "rgba(22,33,30,0.14)",
+    width: 8,
+    height: 8,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.fillStrong,
   },
   dotActive: {
-    width: 22,
-    backgroundColor: colors.accent,
+    width: t.space.xl,
+    backgroundColor: t.c.accent,
   },
-  cta: {
-    height: 54,
-    borderRadius: 27,
-    backgroundColor: colors.accent,
-    alignItems: "center",
-    justifyContent: "center",
-    width: "100%",
-    shadowColor: colors.accent,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 5,
-  },
-  ctaText: {
-    fontFamily: fonts.uiBold,
-    fontSize: 16,
-    color: "#fff",
-  },
-});
+}));

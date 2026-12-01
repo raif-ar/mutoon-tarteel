@@ -2,12 +2,13 @@ import { useEffect } from "react";
 import Svg, { Path } from "react-native-svg";
 import Animated, {
   useAnimatedProps,
+  useReducedMotion,
   useSharedValue,
   withDelay,
   withTiming,
   Easing,
 } from "react-native-reanimated";
-import { colors } from "../../theme/colors";
+import { useTheme } from "../../theme/theme";
 
 /**
  * The Whorl — the Mutoon mark. A م written in one unbroken stroke, its
@@ -35,10 +36,11 @@ interface WhorlMarkProps {
 
 export function WhorlMark({
   size = 36,
-  color = colors.accent,
+  color,
   strokeWidth,
   variant,
 }: WhorlMarkProps) {
+  const t = useTheme();
   const tiny = variant ? variant === "tiny" : size < 28;
   return (
     <Svg
@@ -49,7 +51,7 @@ export function WhorlMark({
       <Path
         d={tiny ? TINY_PATH : FULL_PATH}
         fill="none"
-        stroke={color}
+        stroke={color ?? t.c.accent}
         strokeWidth={strokeWidth ?? (tiny ? 6.5 : 4.2)}
         strokeLinecap="round"
       />
@@ -69,17 +71,23 @@ interface AnimatedWhorlMarkProps {
   duration?: number;
 }
 
-/** The mark writes itself — like the pen writing the م. */
+/** The mark writes itself, like the pen writing the م. Under Reduce Motion it appears whole. */
 export function AnimatedWhorlMark({
   size = 96,
-  color = colors.accent,
+  color,
   strokeWidth = 4.2,
   delay = 300,
   duration = 1800,
 }: AnimatedWhorlMarkProps) {
-  const progress = useSharedValue(0);
+  const t = useTheme();
+  const reduceMotion = useReducedMotion();
+  const progress = useSharedValue(reduceMotion ? 1 : 0);
 
   useEffect(() => {
+    if (reduceMotion) {
+      progress.value = 1;
+      return;
+    }
     progress.value = withDelay(
       delay,
       withTiming(1, {
@@ -87,7 +95,7 @@ export function AnimatedWhorlMark({
         easing: Easing.bezier(0.45, 0, 0.2, 1),
       })
     );
-  }, [delay, duration, progress]);
+  }, [delay, duration, progress, reduceMotion]);
 
   const animatedProps = useAnimatedProps(() => ({
     strokeDashoffset: FULL_LENGTH * (1 - progress.value),
@@ -98,7 +106,7 @@ export function AnimatedWhorlMark({
       <AnimatedPath
         d={FULL_PATH}
         fill="none"
-        stroke={color}
+        stroke={color ?? t.c.accent}
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeDasharray={`${FULL_LENGTH}`}
