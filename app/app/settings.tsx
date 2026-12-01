@@ -126,6 +126,7 @@ export default function SettingsScreen() {
   const [minutesToday, setMinutesToday] = useState(0);
   const [hideText, setHideText] = useState(true);
   const [markSlips, setMarkSlips] = useState(true);
+  const [saveRecordings, setSaveRecordings] = useState(false);
   const [mic, setMic] = useState<MicPermission>("undetermined");
   const sharing = useRef(false);
 
@@ -148,6 +149,7 @@ export default function SettingsScreen() {
     if (settings) {
       setHideText(settings.hideTextDefault !== "0");
       setMarkSlips(settings.markSlipsLive !== "0");
+      setSaveRecordings(settings.saveRecordings === "1");
     }
     if (pace) {
       setGoalMin(pace.goalMin);
@@ -201,6 +203,14 @@ export default function SettingsScreen() {
     (on: boolean) => {
       setMarkSlips(on);
       save("markSlipsLive", on ? "1" : "0");
+    },
+    [save]
+  );
+
+  const toggleSaveRecordings = useCallback(
+    (on: boolean) => {
+      setSaveRecordings(on);
+      save("saveRecordings", on ? "1" : "0");
     },
     [save]
   );
@@ -327,6 +337,20 @@ export default function SettingsScreen() {
                   trackColor={switchTrack}
                   ios_backgroundColor={switchTrack.false}
                   accessibilityLabel="Mark slips as I recite"
+                />
+              }
+            />
+            <Row
+              control
+              title="Keep my recitations on this phone"
+              sub="Saves the audio of each session here, to help improve listening. Never uploaded."
+              right={
+                <Switch
+                  value={saveRecordings}
+                  onValueChange={toggleSaveRecordings}
+                  trackColor={switchTrack}
+                  ios_backgroundColor={switchTrack.false}
+                  accessibilityLabel="Keep my recitations on this phone"
                 />
               }
             />
