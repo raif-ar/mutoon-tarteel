@@ -1,9 +1,15 @@
-import { Pressable, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { haptic } from "../theme/haptics";
 import { makeStyles, useTheme } from "../theme/theme";
 import { scaleCap } from "../theme/tokens";
-import { GlassBar, Symbol } from "../ui";
+import { GlassBar, Orb, Symbol } from "../ui";
+
+/** The glass bar's height. */
+const BAR_HEIGHT = 72;
+/** The Orb's halo box (80 + 28) rises this far above the bar. */
+const ORB_RISE = (80 + 28 - BAR_HEIGHT) / 2;
+/** Height the toolbar takes above its bottom inset, for anything that must sit clear of it. */
+export const RECITE_TOOLBAR_CLEARANCE = BAR_HEIGHT + ORB_RISE;
 
 interface ReciteToolbarProps {
   listening: boolean;
@@ -78,112 +84,140 @@ export function ReciteToolbar({
   const styles = useStyles();
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
   const bottom = insets.bottom + t.space.xs;
-  // While listening the level meter joins the row. On narrower phones the
-  // accuracy figure steps aside for it (it is on the summary anyway), so
-  // Finish is never pushed off the edge.
-  const showAccuracy = !(listening && width < 420);
 
+  // Left group, a gap the width of the Orb, right group: the Orb sits at the
+  // exact centre and never moves when the meter appears.
   return (
-    <GlassBar style={[styles.bar, { bottom }]}>
-      {/* timer + live level */}
-      <View style={styles.timerWrap}>
-        <View style={[styles.recDot, listening && styles.recDotLive]} />
-        <Text style={styles.timer} maxFontSizeMultiplier={scaleCap.control}>
-          {formatTime(elapsedSec)}
-        </Text>
-        {listening ? <InputMeter rms={inputLevel} low={lowInput} /> : null}
+    <View style={[styles.wrap, { bottom }]}>
+      {/* The glass is the background only, so the Orb can rise out of it. */}
+      <GlassBar style={styles.glass}>{null}</GlassBar>
+      <View style={styles.row}>
+        <View style={styles.side}>
+          {/* timer, with the record dot and live level under it */}
+          <View style={styles.timerWrap}>
+            <Text
+              style={styles.timer}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+              maxFontSizeMultiplier={scaleCap.control}
+            >
+              {formatTime(elapsedSec)}
+            </Text>
+            <View style={styles.levelRow}>
+              <View style={[styles.recDot, listening && styles.recDotLive]} />
+              {listening ? <InputMeter rms={inputLevel} low={lowInput} /> : null}
+            </View>
+          </View>
+
+          <Pressable
+            style={({ pressed }) => [styles.sideBtn, !hideUpcoming && styles.sideBtnActive, pressed && styles.pressed]}
+            onPress={onToggleHideText}
+            accessibilityRole="button"
+            accessibilityLabel={hideUpcoming ? "Show text" : "Hide text"}
+          >
+            <Symbol
+              name={hideUpcoming ? "eye.slash" : "eye"}
+              size={20}
+              color={hideUpcoming ? t.c.label : t.c.accentText}
+            />
+          </Pressable>
+
+          <Pressable
+            style={({ pressed }) => [styles.sideBtn, pressed && styles.pressed]}
+            onPress={onPeek}
+            accessibilityRole="button"
+            accessibilityLabel="Hint next word"
+          >
+            <Symbol name="lightbulb" size={20} color={t.c.label} />
+          </Pressable>
+        </View>
+
+        <View style={styles.orbGap} />
+
+        <View style={[styles.side, styles.sideEnd]}>
+          {/* accuracy */}
+          <Text
+            style={[styles.accuracy, elapsedSec === 0 && styles.accuracyIdle]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+            maxFontSizeMultiplier={scaleCap.control}
+            accessibilityLabel={`Accuracy ${accuracyPct.toFixed(1)} percent`}
+          >
+            {accuracyPct.toFixed(1)}%
+          </Text>
+
+          {/* finish */}
+          <Pressable
+            onPress={canFinish ? onFinish : undefined}
+            disabled={!canFinish}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Finish session"
+            accessibilityState={{ disabled: !canFinish }}
+            style={({ pressed }) => [styles.finishBtn, pressed && styles.pressed]}
+          >
+            <Text
+              style={[styles.finishText, !canFinish && styles.finishTextDisabled]}
+              maxFontSizeMultiplier={scaleCap.control}
+            >
+              Finish
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
-      <Pressable
-        style={({ pressed }) => [styles.sideBtn, !hideUpcoming && styles.sideBtnActive, pressed && styles.pressed]}
-        onPress={onToggleHideText}
-        accessibilityRole="button"
-        accessibilityLabel={hideUpcoming ? "Show text" : "Hide text"}
-      >
-        <Symbol
-          name={hideUpcoming ? "eye.slash" : "eye"}
-          size={20}
-          color={hideUpcoming ? t.c.label : t.c.accentText}
-        />
-      </Pressable>
-
-      <Pressable
-        style={({ pressed }) => [styles.sideBtn, pressed && styles.pressed]}
-        onPress={onPeek}
-        accessibilityRole="button"
-        accessibilityLabel="Hint next word"
-      >
-        <Symbol name="lightbulb" size={20} color={t.c.label} />
-      </Pressable>
-
-      {/* mic */}
-      <Pressable
-        onPress={() => {
-          haptic.tap();
-          onToggleListen();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={listening ? "Stop listening" : "Start listening"}
-        style={({ pressed }) => [styles.micBtn, listening && styles.micBtnActive, pressed && styles.pressed]}
-      >
-        <Symbol
-          name={listening ? "stop.fill" : "mic.fill"}
-          size={listening ? 22 : 26}
-          color={t.c.onAccent}
-          weight="semibold"
-        />
-      </Pressable>
-
-      {/* accuracy */}
-      {showAccuracy ? (
-        <Text
-          style={[styles.accuracy, elapsedSec === 0 && styles.accuracyIdle]}
-          maxFontSizeMultiplier={scaleCap.control}
-          accessibilityLabel={`Accuracy ${accuracyPct.toFixed(1)} percent`}
-        >
-          {accuracyPct.toFixed(1)}%
-        </Text>
-      ) : null}
-
-      {/* finish */}
-      <Pressable
-        onPress={canFinish ? onFinish : undefined}
-        disabled={!canFinish}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityLabel="Finish session"
-        accessibilityState={{ disabled: !canFinish }}
-        style={({ pressed }) => [styles.finishBtn, pressed && styles.pressed]}
-      >
-        <Text
-          style={[styles.finishText, !canFinish && styles.finishTextDisabled]}
-          maxFontSizeMultiplier={scaleCap.control}
-        >
-          Finish
-        </Text>
-      </Pressable>
-    </GlassBar>
+      {/* The shared record orb, centred over the bar (it plays its own tap haptic). */}
+      <View style={styles.orbLayer} pointerEvents="box-none">
+        {/* An 80pt box: the halo draws past it but never takes a neighbour's touches. */}
+        <View style={styles.orbBox}>
+          <Orb
+            size={80}
+            icon="mic.fill"
+            activeIcon="stop.fill"
+            active={listening}
+            onPress={onToggleListen}
+            accessibilityLabel={listening ? "Stop listening" : "Start listening"}
+          />
+        </View>
+      </View>
+    </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  bar: {
+  wrap: {
     position: "absolute",
     left: t.space.md,
     right: t.space.md,
-    height: 72,
-    justifyContent: "space-between",
-    paddingHorizontal: t.space.sm,
-    gap: t.space.xxs,
+    height: BAR_HEIGHT,
   },
-  pressed: { opacity: 0.6 },
-  timerWrap: {
+  glass: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
+  row: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: t.space.xxs,
+    paddingHorizontal: t.space.xxs,
   },
+  side: { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0 },
+  sideEnd: { justifyContent: "flex-end", gap: t.space.sm, paddingRight: t.space.xs },
+  orbGap: { width: 84 },
+  orbLayer: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: -ORB_RISE,
+    bottom: -ORB_RISE,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  orbBox: { width: 80, height: 80, alignItems: "center", justifyContent: "center", overflow: "visible" },
+  pressed: { opacity: 0.6 },
+  // Shrinks first, so the two buttons beside it keep their 44pt.
+  timerWrap: { flex: 1, minWidth: 0, alignItems: "center", gap: 2 },
+  levelRow: { flexDirection: "row", alignItems: "center", gap: t.space.xxs, height: 17 },
   recDot: {
     width: 7,
     height: 7,
@@ -219,15 +253,6 @@ const useStyles = makeStyles((t) => ({
     justifyContent: "center",
   },
   sideBtnActive: { backgroundColor: t.c.accentFill },
-  micBtn: {
-    width: 64,
-    height: 64,
-    borderRadius: t.radius.full,
-    backgroundColor: t.c.accent,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  micBtnActive: { backgroundColor: t.c.danger },
   accuracy: {
     ...t.type.footnote,
     fontWeight: t.weight.semibold,

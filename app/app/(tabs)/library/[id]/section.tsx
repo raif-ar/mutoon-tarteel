@@ -1,11 +1,11 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo } from "react";
-import { ScrollView, Text } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { getMatn, getSectionRanges } from "../../../../src/lib/content/loader";
 import { reciteParams } from "../../../../src/lib/recite/session";
 import { haptic } from "../../../../src/theme/haptics";
 import { makeStyles } from "../../../../src/theme/theme";
-import { ListRow, ListSection } from "../../../../src/ui";
+import { ArabicLine, ListRow, ListSection } from "../../../../src/ui";
 
 /** A sheet with the ways into one section: recite it, listen to it, or pick a line. */
 export default function SectionSheet() {
@@ -38,9 +38,11 @@ export default function SectionSheet() {
 
   return (
     <ScrollView style={s.root} contentContainerStyle={s.content}>
-      <Text style={s.title} accessibilityRole="header">
-        {section.title_ar}
-      </Text>
+      <View style={s.top} accessible accessibilityRole="header">
+        <ArabicLine size="display" align="center">
+          {section.title_ar}
+        </ArabicLine>
+      </View>
       <Text style={s.sub}>
         Lines {from + 1}–{to + 1} · {count} {count === 1 ? "line" : "lines"}
       </Text>
@@ -73,13 +75,7 @@ export default function SectionSheet() {
 const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.c.bg },
   content: { paddingTop: t.space.xl },
-  title: {
-    ...t.arabic.display,
-    color: t.c.label,
-    textAlign: "center",
-    writingDirection: "rtl",
-    marginHorizontal: t.space.md,
-  },
+  top: { marginHorizontal: t.space.lg },
   sub: {
     ...t.type.subhead,
     color: t.c.labelSecondary,

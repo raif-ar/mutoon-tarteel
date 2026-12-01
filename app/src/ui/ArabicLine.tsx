@@ -2,7 +2,7 @@ import { Text, type StyleProp, type TextStyle } from "react-native";
 import { makeStyles } from "../theme/theme";
 
 /**
- * A line of the matn, set in Amiri. `size` "hero" is the line you are about
+ * A line of the matn, set in Aref Ruqaa (display) or Mirza (lines). `size` "hero" is the line you are about
  * to learn; "line" is a line in a list. Always right to left, always centred
  * in a Hero, right-aligned elsewhere.
  */
@@ -37,6 +37,6 @@ export function ArabicLine({
 const useStyles = makeStyles((t) => ({
   hero: { ...t.arabic.hero, color: t.c.label, writingDirection: "rtl" },
   display: { ...t.arabic.display, color: t.c.label, writingDirection: "rtl" },
-  line: { ...t.arabic.line, fontFamily: t.arabic.hero.fontFamily, color: t.c.label, writingDirection: "rtl" },
+  line: { ...t.arabic.line, color: t.c.label, writingDirection: "rtl" },
   onHero: { color: t.c.onHero },
 }));

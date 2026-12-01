@@ -1,24 +1,20 @@
 import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { listMatns } from "../../../src/lib/content/loader";
-import {
-  toMatnListItem,
-  type MatnCategory,
-  type MatnListItem,
-} from "../../../src/lib/content/matnMeta";
+import { toMatnListItem, type MatnCategory } from "../../../src/lib/content/matnMeta";
 import { getMatnProgressMap } from "../../../src/lib/db/database";
 import { makeStyles, useTheme } from "../../../src/theme/theme";
-import { scaleCap } from "../../../src/theme/tokens";
-import { ListRow, ListSection } from "../../../src/ui";
+import { MatnCover, Symbol, type CoverKind } from "../../../src/ui";
 
 const SUBJECTS: MatnCategory[] = ["Tajweed", "Aqeedah", "Hadith"];
-const catKey = (c: MatnCategory) => c.toLowerCase() as "tajweed" | "aqeedah" | "hadith";
 
-/** Every matn, grouped by subject, searchable from the navigation bar. */
+/** Every matn as a bound book, shelved by subject, searchable from the navigation bar. */
 export default function LibraryScreen() {
   const router = useRouter();
+  const t = useTheme();
   const s = useStyles();
+  const { width } = useWindowDimensions();
   const matns = useMemo(() => listMatns().map(toMatnListItem), []);
   const [query, setQuery] = useState("");
   const [progress, setProgress] = useState<Record<string, number>>({});
@@ -42,6 +38,9 @@ export default function LibraryScreen() {
       m.titleAr.includes(query.trim()),
   );
 
+  // Two covers a row, with the list's side margin and the same gap between them.
+  const coverWidth = (width - t.space.md * 3) / 2;
+
   return (
     <>
       <Stack.Screen
@@ -57,64 +56,70 @@ export default function LibraryScreen() {
       <ScrollView
         style={s.root}
         contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={s.content}
         keyboardDismissMode="on-drag"
       >
         {SUBJECTS.map((subject) => {
           const items = shown.filter((m) => m.category === subject);
           if (!items.length) return null;
           return (
-            <ListSection key={subject} header={subject}>
-              {items.map((m) => (
-                <MatnRow
-                  key={m.id}
-                  matn={m}
-                  done={progress[m.id] ?? 0}
-                  onPress={() => router.push({ pathname: "/library/[id]", params: { id: m.id } })}
-                />
-              ))}
-            </ListSection>
+            <View key={subject} style={s.shelf}>
+              <Text style={s.subject} accessibilityRole="header">
+                {subject}
+              </Text>
+              <View style={s.grid}>
+                {items.map((m) => (
+                  <View key={m.id} style={{ width: coverWidth }}>
+                    <MatnCover
+                      titleAr={m.titleAr}
+                      title={m.title}
+                      kind={m.category.toLowerCase() as CoverKind}
+                      progress={m.totalLines ? Math.min(1, (progress[m.id] ?? 0) / m.totalLines) : 0}
+                      onPress={() => router.push({ pathname: "/library/[id]", params: { id: m.id } })}
+                    />
+                  </View>
+                ))}
+              </View>
+            </View>
           );
         })}
         {shown.length === 0 ? (
-          <Text style={s.empty}>No matn matches “{query.trim()}”.</Text>
+          <View style={s.empty} accessible accessibilityLabel={`No results for ${query.trim()}`}>
+            <Symbol name="magnifyingglass" size={40} color={t.c.icon} />
+            <Text style={s.emptyTitle}>No Results</Text>
+            <Text style={s.emptySub}>
+              Nothing matches “{query.trim()}”. Try a title, an author or the Arabic name.
+            </Text>
+          </View>
         ) : null}
       </ScrollView>
     </>
   );
 }
 
-function MatnRow({ matn, done, onPress }: { matn: MatnListItem; done: number; onPress: () => void }) {
-  const t = useTheme();
-  const s = useStyles();
-  const key = catKey(matn.category);
-  const pct = matn.totalLines ? Math.round((Math.min(done, matn.totalLines) / matn.totalLines) * 100) : 0;
-  return (
-    <ListRow
-      title={matn.title}
-      subtitle={`${matn.author} · ${matn.totalLines} lines`}
-      value={done > 0 ? `${pct}%` : undefined}
-      onPress={onPress}
-      accessibilityLabel={`${matn.title}, ${matn.author}, ${matn.totalLines} lines${done > 0 ? `, ${pct}% recited` : ""}`}
-      leading={
-        <View style={[s.monogram, { backgroundColor: t.c.category[key] }]}>
-          <Text style={[s.letter, { color: t.c.onAccent }]} maxFontSizeMultiplier={scaleCap.control}>
-            {matn.titleAr.charAt(0)}
-          </Text>
-        </View>
-      }
-    />
-  );
-}
-
-export const useStyles = makeStyles((t) => ({
+const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.c.bg },
-  monogram: {
-    width: 40,
-    height: 40,
-    borderRadius: t.radius.md,
-    alignItems: "center",
-    justifyContent: "center",
+  content: { paddingBottom: t.space.xxxl },
+  shelf: { marginBottom: t.space.xl },
+  // The same shelf heading as "Your mutoon" on Today.
+  subject: {
+    ...t.type.title3,
+    color: t.c.label,
+    marginHorizontal: t.space.lg,
+    marginBottom: t.space.sm,
   },
-  letter: { ...t.arabic.row, lineHeight: 30, includeFontPadding: false },
-  empty: { ...t.type.body, color: t.c.labelSecondary, textAlign: "center", marginTop: t.space.xxl },
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: t.space.md,
+    marginHorizontal: t.space.md,
+  },
+  empty: {
+    alignItems: "center",
+    gap: t.space.xs,
+    marginTop: t.space.xxxl * 2,
+    marginHorizontal: t.space.xxl,
+  },
+  emptyTitle: { ...t.type.title3, fontWeight: t.weight.semibold, color: t.c.label, textAlign: "center" },
+  emptySub: { ...t.type.subhead, color: t.c.labelSecondary, textAlign: "center" },
 }));

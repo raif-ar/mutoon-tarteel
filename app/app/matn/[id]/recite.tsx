@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Alert, AppState, Linking, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ReciteMushafView } from "../../../src/components/ReciteMushafView";
-import { ReciteToolbar } from "../../../src/components/ReciteToolbar";
+import { RECITE_TOOLBAR_CLEARANCE, ReciteToolbar } from "../../../src/components/ReciteToolbar";
 import { flattenLines, getMatn } from "../../../src/lib/content/loader";
 import { toMatnListItem } from "../../../src/lib/content/matnMeta";
 import { getSettings } from "../../../src/lib/db/database";
@@ -360,8 +360,8 @@ export default function ReciteScreen() {
   const shownMistakes = markLive ? mistakes : NO_SLIPS;
   const openSlipLine = openSlip ? sessionLines[openSlip.lineIndex] : null;
 
-  // The toast and the slip pop-over sit just above the floating toolbar (72pt, 8pt above the safe area).
-  const overToolbar = insets.bottom + t.space.xs + 72 + t.space.sm;
+  // The toast and the slip pop-over sit just above the floating toolbar and its orb (8pt above the safe area).
+  const overToolbar = insets.bottom + t.space.xs + RECITE_TOOLBAR_CLEARANCE + t.space.sm;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -440,7 +440,7 @@ export default function ReciteScreen() {
         onPressMistake={(g) => setOpenSlip(mistakes.find((m) => m.globalWordIndex === g) ?? null)}
         hideUpcoming={hideUpcoming}
         listening={listening}
-        style={styles.mushaf}
+        style={[styles.mushaf, { paddingBottom: overToolbar }]}
       />
 
       {/* Slip toast */}
@@ -612,7 +612,7 @@ const useStyles = makeStyles((t) => ({
   toastDot: { width: 7, height: 7, borderRadius: t.radius.full, backgroundColor: t.c.danger },
   toastLabel: { ...t.type.footnote, fontWeight: t.weight.semibold, color: t.c.label },
   toastWord: {
-    fontFamily: fonts.arabic,
+    fontFamily: fonts.matn,
     fontSize: 15,
     color: t.c.dangerText,
     includeFontPadding: false,

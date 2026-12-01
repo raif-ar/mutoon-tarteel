@@ -1,17 +1,11 @@
-import { useEffect, useMemo, useRef } from "react";
-import {
-  ScrollView,
-  Text,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { useMemo } from "react";
+import { Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import Animated, { FadeIn, FadeInDown, useReducedMotion } from "react-native-reanimated";
 import type { FlatLineRef } from "../types/content";
-import { arabicWordStyle } from "./ArabicText";
 import { Waveform } from "./ui/Waveform";
 import { makeStyles, useTheme } from "../theme/theme";
 import { fonts } from "../theme/fonts";
 import { alpha, scaleCap } from "../theme/tokens";
-import { Symbol } from "../ui";
 
 type WordState =
   | "hidden"
@@ -34,7 +28,7 @@ function wordState(
     // A wrong attempt at the word being tested: flag it without revealing it.
     if (slipped) return "mistakeCurrent";
     // Hide mode must hide the word being tested too — revealing it here would
-    // hand the reciter the answer. It renders as an accented dot so the
+    // hand the reciter the answer. It renders as a dot with the gold bar so the
     // position is still visible; Peek is the deliberate escape hatch.
     return hideUpcoming ? "hiddenCurrent" : "current";
   }
@@ -50,9 +44,13 @@ interface ReciteMushafViewProps {
   onPressMistake?: (globalWordIndex: number) => void;
   hideUpcoming?: boolean;
   listening?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }
 
+/**
+ * Focus mode: the line being recited, large and centred in Amiri, with the two
+ * lines just finished above it and the next line below, small and dimmed.
+ */
 export function ReciteMushafView({
   lines,
   activeWordCursor,
@@ -63,9 +61,8 @@ export function ReciteMushafView({
   style,
 }: ReciteMushafViewProps) {
   const t = useTheme();
-  const styles = useStyles();
-  const scrollRef = useRef<ScrollView>(null);
-  const lineOffsets = useRef<number[]>([]);
+  const s = useStyles();
+  const reduceMotion = useReducedMotion();
 
   const mistakeGlobalIndices = useMemo(() => {
     const set = new Set<number>();
@@ -73,322 +70,234 @@ export function ReciteMushafView({
     return set;
   }, [mistakes]);
 
-  const activeLineIndex = useMemo(() => {
+  /** Index of each line's first word in the session's word list. */
+  const lineStarts = useMemo(() => {
+    const starts: number[] = [];
     let g = 0;
+    for (const ref of lines) {
+      starts.push(g);
+      g += ref.line.words.length;
+    }
+    return starts;
+  }, [lines]);
+
+  // Past the last word (the moment before Results) the last line stays in
+  // focus, fully recited.
+  const activeLineIndex = useMemo(() => {
     for (let li = 0; li < lines.length; li++) {
-      const count = lines[li].line.words.length;
-      if (activeWordCursor < g + count) return li;
-      g += count;
+      if (activeWordCursor < lineStarts[li] + lines[li].line.words.length) return li;
     }
-    return lines.length;
-  }, [lines, activeWordCursor]);
+    return Math.max(0, lines.length - 1);
+  }, [lines, lineStarts, activeWordCursor]);
 
-  useEffect(() => {
-    const y = lineOffsets.current[activeLineIndex];
-    if (y != null) {
-      scrollRef.current?.scrollTo({ y: Math.max(0, y - 150), animated: true });
-    }
-  }, [activeLineIndex]);
+  const active = lines[activeLineIndex];
+  if (!active) return <View style={[s.root, style]} />;
 
-  let runningGlobal = 0;
+  const previous = [activeLineIndex - 2, activeLineIndex - 1].filter((i) => i >= 0);
+  const nextIndex = activeLineIndex + 1 < lines.length ? activeLineIndex + 1 : null;
+
+  /** One line's words, right to left, in the given size. */
+  const renderWords = (lineIndex: number, size: "hero" | "small") => {
+    const ref = lines[lineIndex];
+    const start = lineStarts[lineIndex];
+    const hero = size === "hero";
+    return ref.line.words.map((word, wi) => {
+      const g = start + wi;
+      const state = wordState(g, activeWordCursor, hideUpcoming, mistakeGlobalIndices);
+      const key = `${ref.line.id}-${wi}`;
+      const fontStyle = hero ? s.wordHero : s.wordSmall;
+
+      if (state === "hidden" || state === "hiddenCurrent" || (state === "mistakeCurrent" && hideUpcoming)) {
+        return (
+          <View key={key} style={s.wordCell} accessibilityElementsHidden importantForAccessibility="no">
+            <Text
+              style={[
+                fontStyle,
+                s.dot,
+                state === "mistakeCurrent" && s.dotSlip,
+                state === "hiddenCurrent" && s.dotCurrent,
+              ]}
+              maxFontSizeMultiplier={scaleCap.control}
+            >
+              •
+            </Text>
+            {state === "hiddenCurrent" || state === "mistakeCurrent" ? (
+              <View style={[s.bar, state === "mistakeCurrent" && s.barSlip]} />
+            ) : null}
+          </View>
+        );
+      }
+
+      const text = (
+        <Text
+          maxFontSizeMultiplier={scaleCap.control}
+          style={[
+            fontStyle,
+            state === "upcoming" && (hero ? s.upcomingHero : s.dim),
+            state === "recited" && (hero ? s.recited : s.dim),
+            state === "current" && s.current,
+            (state === "mistake" || state === "mistakeCurrent") && s.mistake,
+          ]}
+        >
+          {word}
+        </Text>
+      );
+
+      if (state === "mistake" && onPressMistake) {
+        return (
+          <Pressable
+            key={key}
+            onPress={() => onPressMistake(g)}
+            hitSlop={hero ? 6 : 12}
+            style={({ pressed }) => [s.wordCell, pressed && s.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel={`${word}, slip`}
+            accessibilityHint="Shows what was heard"
+          >
+            {text}
+          </Pressable>
+        );
+      }
+      return (
+        <View
+          key={key}
+          style={s.wordCell}
+          accessibilityLabel={state === "mistake" ? `${word}, slip` : undefined}
+        >
+          {text}
+          {state === "current" ? <View style={s.bar} /> : null}
+        </View>
+      );
+    });
+  };
+
+  const lineLabel = `Line ${active.globalIndex + 1}${active.sectionTitle ? ` · ${active.sectionTitle}` : ""}`;
 
   return (
-    <ScrollView
-      ref={scrollRef}
-      style={[styles.scroll, style]}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-    >
-      {lines.map((ref, lineIndex) => {
-        const lineWordStart = runningGlobal;
-        const wordCount = ref.line.words.length;
-        const lineEnd = lineWordStart + wordCount;
-        const isActiveLine =
-          activeWordCursor >= lineWordStart && activeWordCursor < lineEnd;
-        const isDoneLine = activeWordCursor >= lineEnd;
-        const lineHasMistake = ref.line.words.some((_, wi) =>
-          mistakeGlobalIndices.has(lineWordStart + wi)
-        );
-        // The matn's own line number, so it matches the header and the review list.
-        const lineNum = ref.globalIndex + 1;
-        const showSection =
-          lineIndex === 0 ||
-          lines[lineIndex - 1].sectionTitle !== ref.sectionTitle;
-        // Each section's lines form one inset-grouped list, as on Listen.
-        const lastInSection =
-          lineIndex === lines.length - 1 ||
-          lines[lineIndex + 1].sectionTitle !== ref.sectionTitle;
-
-        const lineEl = (
-          <View
-            key={ref.line.id}
-            style={[
-              styles.verseCard,
-              showSection && styles.verseFirst,
-              lastInSection && styles.verseLast,
-              isActiveLine && styles.verseCardActive,
-            ]}
+    <View style={[s.root, style]}>
+      {/* The two lines just finished, small and dimmed, anchored above the active line. */}
+      <View style={s.above}>
+        {previous.map((li) => (
+          <Animated.View
+            key={lines[li].line.id}
+            entering={reduceMotion ? undefined : FadeIn.duration(280)}
+            style={s.smallLine}
           >
-            {/* badge */}
-            <View
-              style={[
-                styles.badge,
-                isActiveLine && styles.badgeActive,
-                isDoneLine && styles.badgeDone,
-              ]}
-            >
-              {isDoneLine ? (
-                <Symbol
-                  name="checkmark"
-                  size={13}
-                  weight="bold"
-                  color={lineHasMistake ? t.c.dangerText : t.c.accentText}
-                />
-              ) : (
-                <Text
-                  style={[styles.badgeNum, isActiveLine && styles.badgeNumActive]}
-                  maxFontSizeMultiplier={scaleCap.control}
-                >
-                  {String(lineNum)}
-                </Text>
-              )}
-            </View>
+            {renderWords(li, "small")}
+          </Animated.View>
+        ))}
+      </View>
 
-            {/* text */}
-            <View style={styles.lineTextWrap}>
-              <View style={styles.wordRow}>
-                {ref.line.words.map((word, wordIndex) => {
-                  const globalIndex = runningGlobal;
-                  runningGlobal += 1;
-                  const state = wordState(
-                    globalIndex,
-                    activeWordCursor,
-                    hideUpcoming,
-                    mistakeGlobalIndices
-                  );
-                  if (
-                    state === "hidden" ||
-                    state === "hiddenCurrent" ||
-                    (state === "mistakeCurrent" && hideUpcoming)
-                  ) {
-                    return (
-                      <Text
-                        key={`${ref.line.id}-${wordIndex}`}
-                        style={arabicWordStyle([
-                          styles.hiddenWord,
-                          state === "hiddenCurrent" && styles.hiddenCurrentWord,
-                          state === "mistakeCurrent" && styles.hiddenSlipWord,
-                        ])}
-                        maxFontSizeMultiplier={scaleCap.control}
-                      >
-                        •
-                      </Text>
-                    );
-                  }
-                  return (
-                    <Text
-                      key={`${ref.line.id}-${wordIndex}`}
-                      maxFontSizeMultiplier={scaleCap.control}
-                      style={arabicWordStyle([
-                        styles.word,
-                        state === "upcoming" &&
-                          (isActiveLine
-                            ? styles.upcomingActiveLineWord
-                            : styles.upcomingWord),
-                        state === "recited" &&
-                          (isDoneLine ? styles.doneLineWord : styles.recitedWord),
-                        state === "current" && styles.currentWord,
-                        (state === "mistake" || state === "mistakeCurrent") &&
-                          styles.mistakeWord,
-                      ])}
-                      onPress={
-                        state === "mistake" && onPressMistake
-                          ? () => onPressMistake(globalIndex)
-                          : undefined
-                      }
-                      suppressHighlighting
-                      accessibilityRole={state === "mistake" && onPressMistake ? "button" : undefined}
-                      accessibilityLabel={state === "mistake" ? `${word}, slip` : undefined}
-                    >
-                      {word}
-                    </Text>
-                  );
-                })}
-              </View>
-            </View>
+      {/* The line being recited. */}
+      <Animated.View
+        key={active.line.id}
+        entering={reduceMotion ? undefined : FadeInDown.duration(360)}
+        style={s.activeBlock}
+      >
+        <View style={s.labelRow}>
+          <Text style={s.label} maxFontSizeMultiplier={scaleCap.control} numberOfLines={1}>
+            {lineLabel}
+          </Text>
+          {listening ? (
+            <Waveform active bars={3} height={11} width={2.5} color={t.c.accent} />
+          ) : null}
+        </View>
+        <View style={s.heroLine}>{renderWords(activeLineIndex, "hero")}</View>
+      </Animated.View>
 
-            {isActiveLine && listening ? (
-              <View style={styles.waveWrap}>
-                <Waveform
-                  active
-                  bars={3}
-                  height={11}
-                  width={2.5}
-                  color={t.tint(60)}
-                />
-              </View>
-            ) : null}
-          </View>
-        );
-
-        return (
-          <View
-            key={`block-${ref.line.id}`}
-            onLayout={(e) => {
-              // Y relative to ScrollView content (block is a direct child), not the inner verse row.
-              lineOffsets.current[lineIndex] = e.nativeEvent.layout.y;
-            }}
+      {/* The line after, small and dimmed (dots while the text is hidden). */}
+      <View style={s.below}>
+        {nextIndex != null ? (
+          <Animated.View
+            key={lines[nextIndex].line.id}
+            entering={reduceMotion ? undefined : FadeIn.duration(280)}
+            style={s.smallLine}
           >
-            {showSection && ref.sectionTitle ? (
-              <Text style={styles.sectionLabel} accessibilityRole="header" maxFontSizeMultiplier={scaleCap.control}>
-                {ref.sectionTitle}
-              </Text>
-            ) : null}
-            {lineEl}
-          </View>
-        );
-      })}
-      <View style={{ height: 140 }} />
-    </ScrollView>
+            {renderWords(nextIndex, "small")}
+          </Animated.View>
+        ) : null}
+      </View>
+    </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  scroll: { flex: 1 },
-  // The lines sit in one inset-grouped list, like Listen and the line
-  // picker; section names are its section headers.
-  content: {
-    paddingTop: t.space.sm,
-    paddingBottom: t.space.xl,
+  root: { flex: 1, paddingHorizontal: t.space.lg, direction: "ltr" },
+  // Equal flex above and below puts the active line in the upper middle once
+  // the screen reserves room for the toolbar at the bottom.
+  above: {
+    flex: 1,
+    justifyContent: "flex-end",
+    overflow: "hidden",
+    gap: t.space.xs,
+    paddingBottom: t.space.lg,
   },
-  sectionLabel: {
+  below: { flex: 1, overflow: "hidden", paddingTop: t.space.lg },
+  activeBlock: { alignItems: "center", gap: t.space.xs },
+  labelRow: { flexDirection: "row", alignItems: "center", gap: t.space.xs },
+  label: {
     ...t.type.footnote,
     fontWeight: t.weight.semibold,
     color: t.c.labelSecondary,
-    textAlign: "right",
-    writingDirection: "rtl",
-    marginHorizontal: t.space.xl,
-    marginTop: t.space.lg,
-    marginBottom: t.space.xs,
-  },
-  verseCard: {
-    position: "relative",
-    marginHorizontal: t.space.md,
-    paddingVertical: t.space.sm,
-    paddingHorizontal: t.space.md,
-    backgroundColor: t.c.surface,
-    borderBottomWidth: 0.5,
-    borderBottomColor: t.c.separator,
-    flexDirection: "row-reverse",
-    direction: "ltr",
-    alignItems: "flex-start",
-    gap: t.space.sm,
-  },
-  verseFirst: { borderTopLeftRadius: t.radius.lg, borderTopRightRadius: t.radius.lg },
-  verseLast: {
-    borderBottomLeftRadius: t.radius.lg,
-    borderBottomRightRadius: t.radius.lg,
-    borderBottomWidth: 0,
-  },
-  verseCardActive: {
-    backgroundColor: t.c.accentFill,
-  },
-  waveWrap: {
-    position: "absolute",
-    top: t.space.sm,
-    left: t.space.sm,
-  },
-  badge: {
-    width: 28,
-    height: 28,
-    borderRadius: t.radius.full,
-    flexShrink: 0,
-    marginTop: 6,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: t.c.accentFill,
-  },
-  badgeActive: {
-    backgroundColor: t.c.accent,
-  },
-  badgeDone: {
-    backgroundColor: t.c.accentFill,
-  },
-  badgeNum: {
-    ...t.type.caption,
-    fontWeight: t.weight.semibold,
-    color: t.c.accentText,
-    textAlign: "center",
-    includeFontPadding: false,
     fontVariant: ["tabular-nums"],
   },
-  badgeNumActive: {
-    color: t.c.onAccent,
-  },
-  lineTextWrap: {
-    flex: 1,
-    flexGrow: 1,
-    minWidth: 0,
-    marginTop: t.space.xxs,
-    direction: "ltr",
-  },
-  wordRow: {
+  heroLine: {
     width: "100%",
     flexDirection: "row-reverse",
     flexWrap: "wrap",
-    justifyContent: "flex-start",
-    alignItems: "center",
-    columnGap: 6,
-    rowGap: t.space.xxs,
+    justifyContent: "center",
+    alignItems: "flex-start",
+    columnGap: t.space.xs,
     direction: "ltr",
   },
-  word: {
-    ...t.arabic.verse,
+  smallLine: {
+    width: "100%",
+    flexDirection: "row-reverse",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    alignItems: "flex-start",
+    columnGap: 6,
+    direction: "ltr",
+  },
+  wordCell: { alignItems: "center" },
+  pressed: { opacity: 0.6 },
+  wordHero: {
+    ...t.arabic.hero,
     color: t.c.label,
-    textAlign: "right",
+    textAlign: "center",
     writingDirection: "rtl",
     includeFontPadding: false,
   },
-  /** Words on lines not yet reached. */
-  upcomingWord: {
-    color: alpha(t.c.label, 80),
-  },
-  /** Words still to come on the active line. */
-  upcomingActiveLineWord: {
-    color: alpha(t.c.label, 32),
-  },
-  recitedWord: {
-    color: t.c.accentText,
-  },
-  doneLineWord: {
+  wordSmall: {
+    ...t.arabic.line,
+    fontFamily: t.arabic.hero.fontFamily,
     color: t.c.labelSecondary,
+    textAlign: "center",
+    writingDirection: "rtl",
+    includeFontPadding: false,
   },
-  currentWord: {
-    color: t.c.accentText,
-    backgroundColor: t.c.accentFill,
-    borderRadius: t.radius.xs,
-  },
-  mistakeWord: {
+  /** Words still to come on the active line, when the text is shown. */
+  upcomingHero: { color: alpha(t.c.label, 35) },
+  dim: { color: t.c.labelSecondary },
+  recited: { color: t.c.accentText },
+  current: { color: t.c.label },
+  mistake: {
     color: t.c.dangerText,
     textDecorationLine: "underline",
-    fontFamily: fonts.arabicBold,
+    textDecorationColor: t.c.dangerText,
+    fontFamily: fonts.quranBold,
   },
-  hiddenWord: {
-    color: t.c.labelSecondary,
-    fontSize: 14,
-    lineHeight: t.arabic.verse.lineHeight,
-    paddingHorizontal: 2,
+  dot: { color: alpha(t.c.label, 35), paddingHorizontal: 2 },
+  dotCurrent: { color: t.c.goldText },
+  dotSlip: { color: t.c.dangerText },
+  /** The gold bar under the word being recited. */
+  bar: {
+    height: 3,
+    alignSelf: "stretch",
+    minWidth: 14,
+    marginTop: -t.space.xs,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.gold,
   },
-  hiddenCurrentWord: {
-    color: t.c.accentText,
-    fontSize: 18,
-    backgroundColor: t.c.accentFill,
-    borderRadius: t.radius.xs,
-  },
-  hiddenSlipWord: {
-    color: t.c.dangerText,
-    fontSize: 18,
-    backgroundColor: t.c.dangerFill,
-    borderRadius: t.radius.xs,
-  },
+  barSlip: { backgroundColor: t.c.danger },
 }));

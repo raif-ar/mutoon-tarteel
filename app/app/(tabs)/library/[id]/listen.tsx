@@ -5,15 +5,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getMatn } from "../../../../src/lib/content/loader";
+import { toMatnListItem } from "../../../../src/lib/content/matnMeta";
 import { planFromParams, reciteParams } from "../../../../src/lib/recite/session";
 import { haptic } from "../../../../src/theme/haptics";
 import { makeStyles, useTheme } from "../../../../src/theme/theme";
 import { scaleCap } from "../../../../src/theme/tokens";
-import { GlassBar, ListSection, Symbol } from "../../../../src/ui";
+import { ArabicLine, GlassBar, Hero, ListSection, Orb, Symbol, VerseRow } from "../../../../src/ui";
 import { detailOptions } from "../../../../src/ui/stackOptions";
-import { VerseRow } from "../../../../src/ui";
 
-const BAR_HEIGHT = 64;
+/** Tall enough for the 64pt Orb with 8pt of glass around it. */
+const BAR_HEIGHT = 80;
+const ORB = 64;
+/** The Orb draws its halo 14pt beyond the button, outside the glass. */
+const HALO = 14;
 
 /** Hear a run of lines spoken one at a time, each repeated as often as wanted. */
 export default function ListenScreen() {
@@ -25,6 +29,7 @@ export default function ListenScreen() {
   const t = useTheme();
   const s = useStyles();
   const matn = getMatn(id);
+  const item = useMemo(() => toMatnListItem(matn), [matn]);
   // Same clamping as Recite, so "Recite" from here covers exactly these lines.
   const lines = useMemo(() => planFromParams(matn, { id, start, end }).lines, [matn, id, start, end]);
   const first = lines[0];
@@ -34,6 +39,9 @@ export default function ListenScreen() {
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [repeat, setRepeat] = useState(1);
+  // Where the Orb's slot sits in the bar, so the Orb (drawn above the glass,
+  // whose clipping would cut its halo) lines up with it.
+  const [orbX, setOrbX] = useState<number | null>(null);
 
   // Speech callbacks fire long after the render that started them, so playback
   // reads and writes this ref; the state above only mirrors it for drawing.
@@ -44,16 +52,25 @@ export default function ListenScreen() {
   const scrollRef = useRef<ScrollView>(null);
   const contentRef = useRef<View>(null);
   const rowRefs = useRef<Array<View | null>>([]);
+  const scrollY = useRef(-headerHeight);
+  const viewport = useRef(0);
 
-  // Keep the line being spoken in view, a little below the navigation bar.
+  // Keep the line being spoken in view. Scroll only once it leaves the space
+  // between the navigation bar and the glass bar, so the Hero above the list
+  // stays on screen while the first lines play.
   useEffect(() => {
     const row = rowRefs.current[index];
     const content = contentRef.current;
     if (!row || !content) return;
-    row.measureLayout(content, (_x, y) => {
+    row.measureLayout(content, (_x, y, _w, h) => {
+      // Before the viewport is measured every row looks out of view.
+      if (!viewport.current) return;
+      const top = scrollY.current + headerHeight;
+      const bottom = scrollY.current + viewport.current - (BAR_HEIGHT + insets.bottom + 16);
+      if (y >= top && y + h <= bottom) return;
       scrollRef.current?.scrollTo({ y: Math.max(-headerHeight, y - headerHeight - 120), animated: true });
     });
-  }, [index, headerHeight]);
+  }, [index, headerHeight, insets.bottom]);
 
   const halt = () => {
     live.current.run += 1;
@@ -128,7 +145,7 @@ export default function ListenScreen() {
       return;
     }
     if (empty) return;
-    haptic.tap();
+    // The Orb gives its own tap haptic.
     setPlayingBoth(true);
     speak(live.current.index);
   };
@@ -157,6 +174,7 @@ export default function ListenScreen() {
   // The Recite label fits at the default text size from 345pt; larger text needs a wide phone.
   const showReciteLabel = fontScale <= 1 ? width >= 345 : width >= 430;
   const repeating = repeat > 1;
+  const current = lines[index];
   const header =
     first && last
       ? // A leading left-to-right mark keeps the Arabic title first.
@@ -171,8 +189,28 @@ export default function ListenScreen() {
         style={s.root}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: BAR_HEIGHT + 8 + t.space.xl }}
+        onLayout={(e) => {
+          viewport.current = e.nativeEvent.layout.height;
+        }}
+        onScroll={(e) => {
+          scrollY.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={32}
       >
         <View ref={contentRef} collapsable={false}>
+          {current ? (
+            <Hero style={s.hero}>
+              <Text style={s.kicker}>
+                {playing ? "Now playing" : "Ready"} · {item.title}
+              </Text>
+              <ArabicLine size="hero" onHero>
+                {current.line.text_ar}
+              </ArabicLine>
+              <Text style={s.heroMeta}>
+                Line {current.globalIndex + 1}
+              </Text>
+            </Hero>
+          ) : null}
           <ListSection header={header}>
             {lines.map((ref, i) => (
               <VerseRow
@@ -214,15 +252,7 @@ export default function ListenScreen() {
           <Symbol name="backward.fill" size={20} color={t.c.label} />
         </Pressable>
 
-        <Pressable
-          style={({ pressed }) => [s.play, pressed && s.playPressed]}
-          onPress={togglePlay}
-          disabled={empty}
-          accessibilityRole="button"
-          accessibilityLabel={playing ? "Pause" : "Play"}
-        >
-          <Symbol name={playing ? "pause.fill" : "play.fill"} size={24} color={t.c.onAccent} />
-        </Pressable>
+        <View style={s.orbSlot} onLayout={(e) => setOrbX(e.nativeEvent.layout.x)} />
 
         <Pressable
           style={({ pressed }) => [s.icon, pressed && s.pressed]}
@@ -249,6 +279,22 @@ export default function ListenScreen() {
           ) : null}
         </Pressable>
       </GlassBar>
+      {orbX != null ? (
+        <View
+          pointerEvents="box-none"
+          style={[s.orb, { left: t.space.md + orbX - HALO, bottom: barBottom + (BAR_HEIGHT - ORB) / 2 - HALO }]}
+        >
+          <Orb
+              kind="play"
+            size={ORB}
+            icon="play.fill"
+            activeIcon="pause.fill"
+            active={playing}
+            onPress={togglePlay}
+            accessibilityLabel={playing ? "Pause" : "Play"}
+          />
+        </View>
+      ) : null}
     </>
   );
 }
@@ -261,7 +307,7 @@ const useStyles = makeStyles((t) => ({
     right: t.space.md,
     height: BAR_HEIGHT,
     justifyContent: "space-between",
-    paddingHorizontal: t.space.xxs,
+    paddingHorizontal: t.space.xs,
   },
   chip: {
     minWidth: t.size.minTarget,
@@ -289,13 +335,9 @@ const useStyles = makeStyles((t) => ({
     justifyContent: "center",
   },
   pressed: { backgroundColor: t.c.fill },
-  play: {
-    width: 56,
-    height: 56,
-    borderRadius: t.radius.full,
-    backgroundColor: t.c.accent,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  playPressed: { opacity: 0.7 },
+  orbSlot: { width: ORB, height: ORB },
+  orb: { position: "absolute" },
+  hero: { marginBottom: t.space.xl },
+  kicker: { ...t.type.footnote, fontWeight: t.weight.semibold, color: t.c.gold },
+  heroMeta: { ...t.type.footnote, color: t.c.onHeroSecondary, textAlign: "center", fontVariant: ["tabular-nums"] },
 }));

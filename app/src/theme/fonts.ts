@@ -1,7 +1,10 @@
 export const fonts = {
-  /** Amiri: display Arabic (the matn, titles). */
-  quran: "Amiri_400Regular",
-  quranBold: "Amiri_700Bold",
+  /** Aref Ruqaa: calligraphic display Arabic (the line you're on, titles, covers). */
+  quran: "ArefRuqaa_400Regular",
+  quranBold: "ArefRuqaa_700Bold",
+  /** Mirza: a calligraphic naskh with full harakat for lines in lists. */
+  matn: "Mirza_400Regular",
+  matnBold: "Mirza_600SemiBold",
   arabic: "NotoNaskhArabic_400Regular",
   arabicBold: "NotoNaskhArabic_700Bold",
   /** Brand wordmark (Mutoon lockup). */

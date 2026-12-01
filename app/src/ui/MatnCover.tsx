@@ -14,7 +14,7 @@ export type CoverKind = keyof typeof COVERS;
 
 /**
  * A matn as a bound book: a deep cover in its subject's colour, the Arabic
- * title in Amiri gold inside a thin illuminated frame, and how much is
+ * title in Aref Ruqaa gold inside a thin illuminated frame, and how much is
  * memorised as a gold rule along the foot. Used wherever a matn is shown as
  * an object (Library, Today, Progress), always at one of two sizes.
  */

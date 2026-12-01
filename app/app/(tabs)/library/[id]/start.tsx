@@ -1,12 +1,11 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { forwardRef, useMemo, useRef } from "react";
-import { Pressable, ScrollView, Text, View, type LayoutChangeEvent } from "react-native";
+import { useMemo, useRef } from "react";
+import { ScrollView, Text, View, type LayoutChangeEvent } from "react-native";
 import { flattenLines, getMatn, getSectionRanges } from "../../../../src/lib/content/loader";
 import { reciteParams } from "../../../../src/lib/recite/session";
 import { haptic } from "../../../../src/theme/haptics";
 import { makeStyles } from "../../../../src/theme/theme";
-import { scaleCap } from "../../../../src/theme/tokens";
 import { ListSection, VerseRow } from "../../../../src/ui";
 import { detailOptions } from "../../../../src/ui/stackOptions";
 

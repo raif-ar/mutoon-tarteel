@@ -16,8 +16,8 @@ import {
 } from "../../../src/lib/recite/session";
 import { haptic } from "../../../src/theme/haptics";
 import { makeStyles, useTheme } from "../../../src/theme/theme";
-import { scaleCap } from "../../../src/theme/tokens";
-import { Button, ListRow, ListSection, Stat, StatRow, Symbol } from "../../../src/ui";
+import { alpha, scaleCap } from "../../../src/theme/tokens";
+import { Button, Hero, ListRow, ListSection, Stat, StatRow } from "../../../src/ui";
 
 function fmtDuration(sec: number): string {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
@@ -100,44 +100,46 @@ export default function ResultsScreen() {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
-        <View style={s.hero}>
-          <Animated.Text entering={enter(FadeInDown.duration(550))} style={s.kicker}>
-            Session complete
-          </Animated.Text>
-          <Animated.Text
-            entering={enter(FadeInDown.delay(60).duration(550))}
-            style={s.headline}
-            accessibilityRole="header"
-          >
-            {headline}
-          </Animated.Text>
-
-          <Animated.View entering={enter(ZoomIn.delay(150).duration(500))} style={s.ringWrap}>
-            <Ring
-              size={160}
-              stroke={11}
-              pct={accuracy}
-              delay={350}
-              color={t.c.accent}
-              track={t.c.accentFill}
-              accessibilityLabel="Accuracy"
+        <Hero>
+          <View style={s.heroInner}>
+            <Animated.Text entering={enter(FadeInDown.duration(550))} style={s.kicker}>
+              Session complete
+            </Animated.Text>
+            <Animated.Text
+              entering={enter(FadeInDown.delay(60).duration(550))}
+              style={s.headline}
+              accessibilityRole="header"
             >
-              <View style={s.ringCenter}>
-                <CountUp
-                  to={accuracy}
-                  decimals={1}
-                  duration={1400}
-                  delay={450}
-                  style={s.ringValue}
-                  maxFontSizeMultiplier={scaleCap.control}
-                />
-                <Text style={s.ringLabel} maxFontSizeMultiplier={scaleCap.control}>
-                  accuracy
-                </Text>
-              </View>
-            </Ring>
-          </Animated.View>
-        </View>
+              {headline}
+            </Animated.Text>
+
+            <Animated.View entering={enter(ZoomIn.delay(150).duration(500))} style={s.ringWrap}>
+              <Ring
+                size={140}
+                stroke={10}
+                pct={accuracy}
+                delay={350}
+                color={t.c.gold}
+                track={alpha(t.c.onHero, 15)}
+                accessibilityLabel="Accuracy"
+              >
+                <View style={s.ringCenter}>
+                  <CountUp
+                    to={accuracy}
+                    decimals={1}
+                    duration={1400}
+                    delay={450}
+                    style={s.ringValue}
+                    maxFontSizeMultiplier={scaleCap.control}
+                  />
+                  <Text style={s.ringLabel} maxFontSizeMultiplier={scaleCap.control}>
+                    accuracy
+                  </Text>
+                </View>
+              </Ring>
+            </Animated.View>
+          </View>
+        </Hero>
 
         <View style={s.stats}>
           <StatRow>
@@ -163,21 +165,17 @@ export default function ResultsScreen() {
         ) : null}
 
         {/* Streak */}
-        <View style={s.streak}>
-          <View
-            style={s.streakHead}
-            accessible
-            accessibilityLabel={`${streak}-day streak. Keep it warm`}
-          >
-            <Symbol name="flame.fill" size={22} color={t.c.streak} />
-            <Text style={s.streakTitle}>
-              <CountUp to={streak} duration={800} delay={1100} style={s.streakTitle} />
-              -day streak
-            </Text>
-            <Text style={s.streakHint}>Keep it warm</Text>
+        <ListSection header="Streak">
+          <ListRow
+            title={`${streak}-day streak`}
+            subtitle="Keep it warm"
+            icon="flame.fill"
+            iconColor={t.c.streak}
+          />
+          <View style={s.week}>
+            <WeekRow week={week} />
           </View>
-          <WeekRow week={week} />
-        </View>
+        </ListSection>
       </ScrollView>
 
       <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, t.space.md) }]}>
@@ -199,29 +197,16 @@ export default function ResultsScreen() {
 
 const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.c.bg, direction: "ltr" },
-  scroll: { paddingTop: t.space.xl, paddingBottom: t.space.md },
-  hero: { alignItems: "center", paddingHorizontal: t.space.md, marginBottom: t.space.xl },
-  kicker: { ...t.type.footnote, fontWeight: t.weight.semibold, color: t.c.accentText },
-  headline: { ...t.type.title1, color: t.c.label, marginTop: t.space.xxs, textAlign: "center" },
-  ringWrap: { marginTop: t.space.xl },
+  scroll: { paddingTop: t.space.md, paddingBottom: t.space.md },
+  heroInner: { alignItems: "center", paddingVertical: t.space.xs },
+  kicker: { ...t.type.footnote, fontWeight: t.weight.semibold, color: t.c.gold },
+  headline: { ...t.type.title1, color: t.c.onHero, marginTop: t.space.xxs, textAlign: "center" },
+  ringWrap: { marginTop: t.space.lg },
   ringCenter: { alignItems: "center" },
-  ringValue: { ...t.type.largeTitle, color: t.c.label, fontVariant: ["tabular-nums"] },
-  ringLabel: { ...t.type.caption, fontWeight: t.weight.semibold, color: t.c.labelSecondary },
-  stats: { marginHorizontal: t.space.md, marginBottom: t.space.xl },
-  streak: {
-    backgroundColor: t.c.surface,
-    borderRadius: t.radius.lg,
-    marginHorizontal: t.space.md,
-    padding: t.space.md,
-  },
-  streakHead: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: t.space.xs,
-    marginBottom: t.space.sm,
-  },
-  streakTitle: { ...t.type.headline, color: t.c.label, fontVariant: ["tabular-nums"] },
-  streakHint: { ...t.type.footnote, marginLeft: "auto", color: t.c.labelSecondary },
+  ringValue: { ...t.type.largeTitle, color: t.c.onHero, fontVariant: ["tabular-nums"] },
+  ringLabel: { ...t.type.caption, fontWeight: t.weight.semibold, color: t.c.onHeroSecondary },
+  stats: { marginHorizontal: t.space.md, marginTop: t.space.xl, marginBottom: t.space.xl },
+  week: { paddingHorizontal: t.space.md, paddingVertical: t.space.sm },
   footer: {
     paddingHorizontal: t.space.md,
     paddingTop: t.space.sm,

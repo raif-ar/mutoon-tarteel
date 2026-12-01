@@ -25,7 +25,10 @@ export function Orb({
   activeIcon = "stop.fill",
   size = 80,
   accessibilityLabel,
+  kind = "record",
 }: {
+  /** "record" turns red while active; "play" stays emerald. */
+  kind?: "record" | "play";
   active: boolean;
   onPress: () => void;
   icon: SFSymbol;
@@ -46,7 +49,7 @@ export function Orb({
     opacity: active ? 0.25 + pulse.value * 0.2 : 0,
     transform: [{ scale: 1 + pulse.value * 0.18 }],
   }));
-  const fill = active ? t.c.danger : t.c.accent;
+  const fill = active && kind === "record" ? t.c.danger : t.c.accent;
   return (
     <View style={{ width: size + 28, height: size + 28, alignItems: "center", justifyContent: "center" }}>
       <Animated.View

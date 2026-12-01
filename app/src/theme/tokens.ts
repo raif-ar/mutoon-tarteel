@@ -224,13 +224,13 @@ const ar = (fontFamily: string, fontSize: number, lineHeight: number): TextStyle
 });
 
 export const arabic = {
-  /** The matn itself, large: Amiri, a classical naskh. */
-  hero: ar(fonts.quran, 34, 68),
-  display: ar(fonts.quranBold, 30, 54),
-  verse: ar(fonts.arabic, 23, 40),
-  line: ar(fonts.arabic, 19, 34),
-  row: ar(fonts.arabicBold, 17, 29),
-  inline: ar(fonts.arabic, 15, 24),
+  /** The line you're on, large: Aref Ruqaa calligraphy. */
+  hero: ar(fonts.quran, 36, 72),
+  display: ar(fonts.quranBold, 32, 58),
+  verse: ar(fonts.matn, 25, 46),
+  line: ar(fonts.matn, 21, 40),
+  row: ar(fonts.matnBold, 19, 34),
+  inline: ar(fonts.matn, 17, 30),
 } as const;
 
 /** 4-point spacing scale. `gutter` is the screen's side margin. */

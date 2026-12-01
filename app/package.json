@@ -18,8 +18,10 @@
   },
   "dependencies": {
     "@expo-google-fonts/amiri": "^0.4.1",
+    "@expo-google-fonts/aref-ruqaa": "^0.4.1",
     "@expo-google-fonts/gabarito": "^0.4.2",
     "@expo-google-fonts/ibm-plex-sans-arabic": "^0.4.2",
+    "@expo-google-fonts/mirza": "^0.4.1",
     "@expo-google-fonts/noto-naskh-arabic": "^0.4.5",
     "@expo/vector-icons": "^15.0.2",
     "@siteed/audio-studio": "^3.2.0",

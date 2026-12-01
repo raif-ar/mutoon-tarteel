@@ -2,7 +2,7 @@ import Constants from "expo-constants";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as Sharing from "expo-sharing";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AppState, Linking, ScrollView, Switch, Text } from "react-native";
+import { Alert, AppState, Linking, ScrollView, Switch, Text, View } from "react-native";
 import { getSettings, setSetting, type SettingKey } from "../../src/lib/db/database";
 import {
   getMicPermission,
@@ -11,8 +11,9 @@ import {
 } from "../../src/lib/recite/audioCapture";
 import { reciteLog } from "../../src/lib/reciteLog";
 import { loadDailyPace } from "../../src/lib/stats/progressStats";
+import { fonts } from "../../src/theme/fonts";
 import { makeStyles, useTheme } from "../../src/theme/theme";
-import { ListRow, ListSection, Segmented } from "../../src/ui";
+import { Hero, ListRow, ListSection, Segmented } from "../../src/ui";
 
 const GOALS = [5, 10, 20].map((minutes) => ({
   label: String(minutes),
@@ -165,9 +166,19 @@ export default function SettingsScreen() {
   const version = Constants.expoConfig?.version;
 
   return (
-    <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic">
+    <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={s.content}>
       {ready ? (
         <>
+          <Hero style={s.hero}>
+            <View accessible accessibilityLabel={version ? `Mutoon, version ${version}` : "Mutoon"}>
+              {/* The wordmark is a logo, so it keeps its size under Dynamic Type. */}
+              <Text style={s.wordmark} maxFontSizeMultiplier={1}>
+                Mutoon
+              </Text>
+              {version ? <Text style={s.version}>Version {version}</Text> : null}
+            </View>
+          </Hero>
+
           <ListSection header="Daily pace">
             <ListRow
               title="Minutes a day"
@@ -274,8 +285,6 @@ export default function SettingsScreen() {
               />,
             ]}
           </ListSection>
-
-          <Text style={s.footer}>{version ? `Mutoon · Version ${version}` : "Mutoon"}</Text>
         </>
       ) : null}
     </ScrollView>
@@ -284,11 +293,14 @@ export default function SettingsScreen() {
 
 const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.c.bg },
-  footer: {
-    ...t.type.footnote,
-    color: t.c.labelSecondary,
-    textAlign: "center",
-    marginTop: -t.space.xs,
-    marginBottom: t.space.xxxl,
+  content: { paddingBottom: t.space.xxxl },
+  hero: { marginBottom: t.space.xl },
+  wordmark: {
+    fontFamily: fonts.brand,
+    fontSize: 34,
+    letterSpacing: -0.5,
+    color: t.c.onHero,
+    includeFontPadding: false,
   },
+  version: { ...t.type.subhead, color: t.c.onHeroSecondary, marginTop: t.space.xxs },
 }));

@@ -9,7 +9,7 @@ import { loadMatnCoverage, type MatnCoverage } from "../../../../src/lib/stats/p
 import { haptic } from "../../../../src/theme/haptics";
 import { makeStyles, useTheme } from "../../../../src/theme/theme";
 import { scaleCap } from "../../../../src/theme/tokens";
-import { Button, ListRow, ListSection, Symbol } from "../../../../src/ui";
+import { ArabicLine, Button, Hero, ListRow, ListSection, Symbol } from "../../../../src/ui";
 import { detailOptions } from "../../../../src/ui/stackOptions";
 
 /** One matn: how far it is recited, the two ways in, and its sections. */
@@ -69,16 +69,19 @@ export default function MatnScreen() {
   return (
     <>
       <Stack.Screen options={detailOptions(item.title)} />
-      <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic">
-        <View style={s.top}>
-          <Text style={s.titleAr} accessibilityRole="header">
-            {item.titleAr}
+      <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={s.content}>
+        <Hero>
+          <Text style={s.kicker}>
+            {item.category} · {item.author}
           </Text>
-          <Text style={s.by}>
-            {item.author} · {item.category}
+          <ArabicLine size="display" onHero>
+            {item.titleAr}
+          </ArabicLine>
+          <Text style={s.title} accessibilityRole="header">
+            {item.title}
           </Text>
 
-          {/* Until progress has loaded the bar holds its place out of sight,
+          {/* Until progress has loaded the rule holds its place out of sight,
               so the page never shows a zero that is not true. */}
           <View
             style={[s.progress, !coverage && s.pending]}
@@ -90,40 +93,33 @@ export default function MatnScreen() {
             importantForAccessibility={coverage ? "auto" : "no-hide-descendants"}
           >
             <View style={s.track}>
-              <View style={[s.fill, { width: `${fraction * 100}%`, backgroundColor: t.c.category[key] }]} />
+              <View style={[s.fill, { width: `${fraction * 100}%` }]} />
             </View>
-            <View style={s.progressRow}>
-              <Text style={s.progressText}>
-                {done} of {total} lines recited
-              </Text>
-              <Text style={s.progressText}>{pct}%</Text>
-            </View>
+            <Text style={s.progressText}>
+              {done} of {total} lines · {pct}%
+            </Text>
           </View>
-        </View>
 
-        <View style={s.actions}>
-          <Button
-            variant="filled"
-            size="large"
-            icon="mic.fill"
-            title={midway ? `Continue · line ${nextLine + 1}` : "Start reciting"}
-            onPress={startReciting}
-            disabled={total === 0 || !coverage}
-            style={s.actionMain}
-          />
-          <Button
-            variant="tinted"
-            size="large"
-            icon="headphones"
-            title="Listen"
-            onPress={listen}
-            disabled={total === 0 || !coverage}
-            style={s.actionSide}
-          />
-        </View>
+          <View style={s.actions}>
+            <Button
+              variant="hero"
+              icon="mic.fill"
+              title={midway ? `Continue · line ${nextLine + 1}` : "Start reciting"}
+              onPress={startReciting}
+              disabled={total === 0 || !coverage}
+            />
+            <Button
+              variant="heroTinted"
+              icon="headphones"
+              title="Listen"
+              onPress={listen}
+              disabled={total === 0 || !coverage}
+            />
+          </View>
+        </Hero>
 
         {sections.length > 0 ? (
-          <ListSection header="Sections">
+          <ListSection header="Sections" style={s.sectionGap}>
             {sections.map((section, i) => {
               const count = section.to - section.from + 1;
               const sectionDone = coverage?.sections[i]?.done;
@@ -181,48 +177,27 @@ export default function MatnScreen() {
 
 const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.c.bg },
-  top: {
-    backgroundColor: t.c.surface,
-    borderRadius: t.radius.lg,
-    margin: t.space.md,
-    padding: t.space.md,
-    alignItems: "center",
-  },
-  titleAr: {
-    ...t.arabic.display,
-    color: t.c.label,
-    textAlign: "center",
-    writingDirection: "rtl",
-  },
-  by: { ...t.type.subhead, color: t.c.labelSecondary, textAlign: "center" },
+  content: { paddingTop: t.space.xs, paddingBottom: t.space.xxxl },
+  kicker: { ...t.type.footnote, fontWeight: t.weight.semibold, color: t.c.gold },
+  title: { ...t.type.title3, color: t.c.onHero, textAlign: "center" },
   pending: { opacity: 0 },
-  progress: { alignSelf: "stretch", marginTop: t.space.md },
+  progress: { gap: t.space.xs, marginTop: t.space.xs },
+  // The thin gold rule a MatnCover carries along its foot, at hero width.
   track: {
-    height: 6,
-    borderRadius: t.radius.full,
-    backgroundColor: t.c.fill,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: "rgba(255,255,255,0.15)",
     overflow: "hidden",
   },
-  fill: { height: "100%", borderRadius: t.radius.full },
-  progressRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: t.space.sm,
-    marginTop: t.space.xs,
-  },
+  fill: { height: 3, backgroundColor: t.c.gold },
   progressText: {
     ...t.type.footnote,
-    color: t.c.labelSecondary,
+    color: t.c.onHeroSecondary,
+    textAlign: "center",
     fontVariant: ["tabular-nums"],
   },
-  actions: {
-    flexDirection: "row",
-    gap: t.space.xs,
-    marginHorizontal: t.space.md,
-    marginBottom: t.space.xl,
-  },
-  actionMain: { flex: 1.6 },
-  actionSide: { flex: 1 },
+  actions: { gap: t.space.xs, marginTop: t.space.xs },
+  sectionGap: { marginTop: t.space.xl },
   state: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
   count: { ...t.type.caption2, fontWeight: t.weight.semibold, fontVariant: ["tabular-nums"] },
 }));

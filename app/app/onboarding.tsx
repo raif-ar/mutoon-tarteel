@@ -1,7 +1,8 @@
 import type { SFSymbol } from "expo-symbols";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, StatusBar, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
   useAnimatedStyle,
@@ -11,17 +12,20 @@ import Animated, {
   FadeInDown,
   useReducedMotion,
 } from "react-native-reanimated";
-import { BrandWordmark } from "../src/components/brand/BrandLockup";
 import { AnimatedWhorlMark } from "../src/components/brand/WhorlMark";
+import { flattenLines, getMatn } from "../src/lib/content/loader";
 import { getSettings, setSetting } from "../src/lib/db/database";
 import { requestMicPermission } from "../src/lib/recite/audioCapture";
+import { fonts } from "../src/theme/fonts";
 import { haptic } from "../src/theme/haptics";
 import { makeStyles, useTheme } from "../src/theme/theme";
-import { motion } from "../src/theme/tokens";
-import { Button, ListRow, ListSection, Symbol } from "../src/ui";
+import { motion, scaleCap } from "../src/theme/tokens";
+import { ArabicLine, Button, ListRow, ListSection, Symbol } from "../src/ui";
 
 const EASE = Easing.bezier(...motion.ease);
 const STEPS = 3;
+/** The sample line on the welcome page: the opening of Tuhfat al-Atfal. */
+const SAMPLE_MATN = "tuhfat_al_atfal";
 
 const GOALS = [
   { minutes: 5, label: "Relaxed" },
@@ -53,6 +57,14 @@ export default function OnboardingScreen() {
   const [step, setStep] = useState(0);
   const [goal, setGoal] = useState(10);
   const [asking, setAsking] = useState(false);
+  const onHero = step === 0;
+  const sample = useMemo(() => {
+    try {
+      return flattenLines(getMatn(SAMPLE_MATN))[0]?.line.text_ar ?? null;
+    } catch {
+      return null;
+    }
+  }, []);
   const offset = useSharedValue(0);
   // The pace is saved the moment a row is tapped, so leaving early (Skip)
   // keeps a pick and never touches a pace that was not changed here.
@@ -115,52 +127,74 @@ export default function OnboardingScreen() {
 
   return (
     <View style={[s.root, { paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, t.space.lg) }]}>
+      <StatusBar barStyle={onHero ? "light-content" : t.c.statusBar} animated />
+      {/* The welcome page's emerald, edge to edge behind the bars and the
+          footer. It slides away with page 1 (and jumps under Reduce Motion). */}
+      <Animated.View style={[s.heroBg, { width }, trackStyle]} pointerEvents="none">
+        <LinearGradient
+          colors={[t.c.heroTop, t.c.heroBottom]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0.4, y: 1 }}
+          style={s.fill}
+        />
+      </Animated.View>
       <View style={s.trackClip}>
         <Animated.View style={[s.track, { width: width * STEPS }, trackStyle]}>
-          {/* 1. Welcome, and what Mutoon does. Scrolls on small phones and large text. */}
-          <ScrollView
-            style={{ width }}
-            contentContainerStyle={s.welcome}
-            alwaysBounceVertical={false}
-            showsVerticalScrollIndicator={false}
-          >
-            {step === 0 ? (
-              <>
-                <Animated.View
-                  entering={enter(FadeInDown.duration(600).easing(Easing.bezier(0.16, 1, 0.3, 1).factory()))}
-                  style={s.brand}
-                >
-                  {/* The mark writes itself, like the pen writing the م. */}
-                  <AnimatedWhorlMark size={80} delay={500} color={t.c.accent} />
-                  <BrandWordmark size={34} />
-                </Animated.View>
-                <Animated.Text
-                  entering={enter(FadeInDown.delay(100).duration(550))}
-                  style={s.welcomeTitle}
-                  accessibilityRole="header"
-                >
-                  Memorize the mutoon, line by line
-                </Animated.Text>
-                <View style={s.features}>
-                  {FEATURES.map(({ icon, title, sub }, i) => (
-                    <Animated.View
-                      key={title}
-                      entering={enter(FadeInDown.delay(200 + i * 90).duration(550))}
-                      style={s.feature}
-                      accessible
-                      accessibilityLabel={`${title}. ${sub}`}
-                    >
-                      <Symbol name={icon} size={28} color={t.c.accent} style={s.featureIcon} />
-                      <View style={s.featureBody}>
-                        <Text style={s.featureTitle}>{title}</Text>
-                        <Text style={s.featureSub}>{sub}</Text>
-                      </View>
+          {/* 1. Welcome, on the emerald, edge to edge. Scrolls on small phones and large text. */}
+          <View style={{ width }}>
+            <ScrollView
+              contentContainerStyle={s.welcome}
+              alwaysBounceVertical={false}
+              showsVerticalScrollIndicator={false}
+            >
+              {step === 0 ? (
+                <>
+                  <Animated.View
+                    entering={enter(FadeInDown.duration(600).easing(Easing.bezier(0.16, 1, 0.3, 1).factory()))}
+                    style={s.brand}
+                  >
+                    {/* The mark writes itself, like the pen writing the م. */}
+                    <AnimatedWhorlMark size={80} delay={500} color={t.c.gold} />
+                    {/* The wordmark is a logo, so it keeps its size under Dynamic Type. */}
+                    <Text style={s.wordmark} maxFontSizeMultiplier={1}>
+                      Mutoon
+                    </Text>
+                  </Animated.View>
+                  <Animated.Text
+                    entering={enter(FadeInDown.delay(100).duration(550))}
+                    style={s.welcomeTitle}
+                    accessibilityRole="header"
+                  >
+                    Memorize the mutoon, line by line
+                  </Animated.Text>
+                  {sample ? (
+                    <Animated.View entering={enter(FadeInDown.delay(160).duration(550))} style={s.sample}>
+                      <ArabicLine size="hero" onHero>
+                        {sample}
+                      </ArabicLine>
                     </Animated.View>
-                  ))}
-                </View>
-              </>
-            ) : null}
-          </ScrollView>
+                  ) : null}
+                  <View style={s.features}>
+                    {FEATURES.map(({ icon, title, sub }, i) => (
+                      <Animated.View
+                        key={title}
+                        entering={enter(FadeInDown.delay(220 + i * 90).duration(550))}
+                        style={s.feature}
+                        accessible
+                        accessibilityLabel={`${title}. ${sub}`}
+                      >
+                        <Symbol name={icon} size={28} color={t.c.gold} style={s.featureIcon} />
+                        <View style={s.featureBody}>
+                          <Text style={s.featureTitle}>{title}</Text>
+                          <Text style={s.featureSub}>{sub}</Text>
+                        </View>
+                      </Animated.View>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+            </ScrollView>
+          </View>
 
           {/* 2. Daily pace */}
           <ScrollView
@@ -250,13 +284,25 @@ export default function OnboardingScreen() {
       <View style={s.footer}>
         <View style={s.dots} accessible accessibilityLabel={`Step ${step + 1} of ${STEPS}`}>
           {Array.from({ length: STEPS }, (_, i) => (
-            <View key={i} style={[s.dot, i === step && s.dotActive]} />
+            <View
+              key={i}
+              style={[
+                s.dot,
+                onHero && s.dotOnHero,
+                i === step && (onHero ? s.dotActiveOnHero : s.dotActive),
+              ]}
+            />
           ))}
         </View>
         {/* HIG: the button before a permission prompt never says "Allow". */}
-        <Button title="Continue" onPress={next} disabled={asking} />
+        <Button title="Continue" variant={onHero ? "hero" : "filled"} onPress={next} disabled={asking} />
         {step < STEPS - 1 ? (
-          <Button variant="plain" title="Skip" onPress={finish} accessibilityLabel="Skip the intro" />
+          <Button
+            variant={onHero ? "heroPlain" : "plain"}
+            title="Skip"
+            onPress={finish}
+            accessibilityLabel="Skip the intro"
+          />
         ) : null}
       </View>
     </View>
@@ -266,7 +312,9 @@ export default function OnboardingScreen() {
 const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.c.bg, direction: "ltr" },
   trackClip: { flex: 1, overflow: "hidden" },
+  heroBg: { position: "absolute", top: 0, left: 0, bottom: 0 },
   track: { flex: 1, flexDirection: "row" },
+  fill: { flex: 1 },
   welcome: {
     flexGrow: 1,
     justifyContent: "center",
@@ -274,18 +322,26 @@ const useStyles = makeStyles((t) => ({
     paddingVertical: t.space.xl,
   },
   brand: { alignItems: "center", gap: t.space.xs },
+  wordmark: {
+    fontFamily: fonts.brand,
+    fontSize: 34,
+    letterSpacing: -0.5,
+    color: t.c.onHero,
+    includeFontPadding: false,
+  },
   welcomeTitle: {
-    ...t.type.largeTitle,
-    color: t.c.label,
+    ...t.type.title1,
+    color: t.c.onHero,
     textAlign: "center",
     marginTop: t.space.md,
   },
-  features: { gap: t.space.lg, marginTop: t.space.xxl },
+  sample: { marginTop: t.space.lg },
+  features: { gap: t.space.lg, marginTop: t.space.xl },
   feature: { flexDirection: "row", alignItems: "flex-start", gap: t.space.md },
   featureIcon: { marginTop: 2 },
   featureBody: { flex: 1, minWidth: 0 },
-  featureTitle: { ...t.type.headline, color: t.c.label },
-  featureSub: { ...t.type.subhead, color: t.c.labelSecondary },
+  featureTitle: { ...t.type.headline, color: t.c.onHero },
+  featureSub: { ...t.type.subhead, color: t.c.onHeroSecondary },
   pace: { flexGrow: 1, justifyContent: "center", paddingVertical: t.space.xl },
   pageTitle: {
     ...t.type.title1,
@@ -316,4 +372,17 @@ const useStyles = makeStyles((t) => ({
   dots: { flexDirection: "row", gap: t.space.xs, alignSelf: "center", marginBottom: t.space.xs },
   dot: { width: 8, height: 8, borderRadius: t.radius.full, backgroundColor: t.c.fillStrong },
   dotActive: { backgroundColor: t.c.accent },
+  // White-alpha only on the emerald.
+  dotOnHero: { backgroundColor: "rgba(255,255,255,0.3)" },
+  dotActiveOnHero: { backgroundColor: t.c.onHero },
+  // Mirrors Button's large plain capsule.
+  skip: {
+    minHeight: t.size.buttonLg,
+    borderRadius: t.radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: t.space.lg,
+  },
+  skipPressed: { opacity: 0.7 },
+  skipLabel: { ...t.type.headline, color: t.c.onHeroSecondary },
 }));

@@ -12,7 +12,7 @@ interface ButtonProps {
    * "tinted": a second action (accent wash). "plain": text only.
    * "hero" / "heroTinted": the same two, on a Hero.
    */
-  variant?: "filled" | "tinted" | "plain" | "hero" | "heroTinted";
+  variant?: "filled" | "tinted" | "plain" | "hero" | "heroTinted" | "heroPlain";
   size?: "large" | "medium";
   icon?: SFSymbol;
   disabled?: boolean;
@@ -40,6 +40,8 @@ export function Button({
       ? t.c.heroBottom
       : variant === "heroTinted"
         ? t.c.onHero
+        : variant === "heroPlain"
+          ? t.c.onHeroSecondary
         : variant === "filled"
       ? t.c.onAccent
       : destructive
