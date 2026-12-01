@@ -541,6 +541,10 @@ export class PhonemeAligner {
     // Words fully behind the furthest point reached.
     let reached = 0; // counted from the first uncommitted word
     while (fw + reached < ends.length && ends[fw + reached] <= reach) reached++;
+    // A word whose last sound is a vowel can light up once everything before that vowel is heard: a
+    // chanted final vowel is held, and waiting for its spike costs time the reciter feels. Shown
+    // only; it is judged when the front is really past it.
+    if (fw + reached < ends.length && isVowel(ref[ends[fw + reached] - 1]) && ends[fw + reached] - 1 <= reach && ends[fw + reached] - 1 > starts[fw + reached]) reached++;
     // Words the last pass has gone past (what may be committed now).
     let passed = 0;
     while (fw + passed < ends.length && ends[fw + passed] <= front) passed++;

@@ -243,7 +243,9 @@ export class ExpoAudioStudioPcmSource implements PcmAudioSource {
         sampleRate: ASR_SAMPLE_RATE,
         channels: 1,
         encoding: "pcm_16bit",
-        interval: 100,
+        // iOS taps the mic about every 100 ms; asking for 50 makes every tap go out at once instead of
+        // every other one when the timing jitters (measured 177 ms between chunks with 100).
+        interval: 50,
         enableProcessing: false,
         keepAwake: true,
         keepFullAnalysis: false,
