@@ -47,6 +47,8 @@ export interface InferenceBackend {
   readonly holdsState?: boolean;
   /** Zero the backend-held state. Required when `holdsState`. */
   reset?(): Promise<void>;
+  /** Like `run`, but the backend-held state is left as it was (only for `holdsState` backends). */
+  peek?(feeds: Record<string, Tensor>): Promise<Record<string, Tensor>>;
 }
 
 /** One decoded phoneme. `start`/`end` are output frames (inclusive) of its CTC spike run. */
@@ -62,6 +64,12 @@ export interface Listener {
   push(samples: Float32Array): Promise<DecodedPhoneme[]>;
   /** Pads and drains the stream: the rest of the phonemes. */
   end(): Promise<DecodedPhoneme[]>;
+  /**
+   * The phonemes in the audio not yet decoded (less than one model step), decoded from a
+   * padded window without moving the stream on. Tentative: the real step may decode them
+   * differently. Empty when the backend cannot run a step without committing it.
+   */
+  peek(): Promise<DecodedPhoneme[]>;
   /** Output frames decoded so far (the listener clock; one frame is `frameMs`). */
   readonly frames: number;
 }
@@ -156,10 +164,55 @@ export function createListener(m: ListenerManifest, backend: InferenceBackend): 
     }
   }
 
+  /** A look-ahead is only worth a model run when it covers at least this many output frames (80 ms). */
+  const MIN_PEEK_OUTPUTS = 2;
+
+  async function peek(): Promise<DecodedPhoneme[]> {
+    const real = feats.length - consumed;
+    // One output frame per 4 filterbank frames of the 32 the step advances by.
+    const n = Math.min(m.shift / 4, Math.floor(real / 4));
+    if (n < MIN_PEEK_OUTPUTS) return [];
+    if (backend.holdsState && !backend.peek) return [];
+    const x = new Float32Array(m.window * m.mels).fill(m.padValue);
+    for (let i = 0; i < real; i++) x.set(feats[consumed + i], i * m.mels);
+    const feeds = { x: { type: "float32" as const, data: x, dims: [1, m.window, m.mels] }, ...states };
+    const out = backend.holdsState ? await backend.peek!(feeds) : await backend.run(feeds);
+    const lp = out.log_probs.data as Float32Array;
+    // Same greedy decode as `step`, on copies of its state.
+    const tokens: DecodedPhoneme[] = [];
+    let pPrev = prev;
+    let pCarried = carried;
+    let pOpen: DecodedPhoneme | null = open ? { ...open } : null;
+    for (let t = 0; t < n; t++) {
+      let id = 0;
+      let best = -Infinity;
+      const base = t * vocab;
+      for (let v = 0; v < vocab; v++) {
+        const lpv = lp[base + v];
+        if (lpv > best) { best = lpv; id = v; }
+      }
+      const p = round4(Math.exp(best));
+      const frame = outFrames + t;
+      if (id !== 0 && id === pPrev && pOpen) {
+        pOpen.end = frame;
+        pOpen.conf = Math.max(pOpen.conf, p);
+      } else if (!(id !== 0 && id === pPrev && pCarried)) {
+        if (pOpen) tokens.push(pOpen);
+        pOpen = id !== 0 ? { p: m.tokens[id - 1], start: frame, end: frame, conf: p } : null;
+        pCarried = false;
+      }
+      if (id !== pPrev) pCarried = false;
+      pPrev = id;
+    }
+    if (pOpen) tokens.push(pOpen);
+    return tokens;
+  }
+
   return {
     get frames() {
       return outFrames;
     },
+    peek,
     async push(samples) {
       const f = fbank.push(samples);
       fbankFrames += f.length;

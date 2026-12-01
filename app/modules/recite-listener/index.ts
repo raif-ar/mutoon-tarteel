@@ -14,6 +14,8 @@ export interface ReciteListenerNativeModule {
   load(path: string, threads: number): Promise<{ vocab: number; window: number; mels: number }>;
   /** One model step. `x` holds window x mels float32 values; resolves with frames x vocab float32 log-probabilities. */
   run(x: Uint8Array): Promise<Uint8Array>;
+  /** A step that leaves the streaming state as it was (look-ahead). Same input and output as `run`. */
+  peek?(x: Uint8Array): Promise<Uint8Array>;
   /** Zero the streaming state (new recitation). */
   reset(): Promise<void>;
   release(): Promise<void>;

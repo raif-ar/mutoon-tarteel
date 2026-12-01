@@ -9,6 +9,7 @@ import {
   type InferenceBackend,
   type Listener,
   type ListenerManifest,
+  type Tensor,
 } from "./listener/listener";
 import model from "./listener/model.json";
 
@@ -45,16 +46,20 @@ async function loadBackend(): Promise<InferenceBackend> {
   if (info.vocab !== vocab || info.window !== LISTENER_MANIFEST.window || info.mels !== LISTENER_MANIFEST.mels) {
     throw new Error("The listening model does not match this version of the app.");
   }
+  const call = async (fn: (x: Uint8Array) => Promise<Uint8Array>, feeds: Record<string, Tensor>) => {
+    const x = feeds.x.data as Float32Array;
+    const out = await fn(new Uint8Array(x.buffer, x.byteOffset, x.byteLength));
+    // Copy: the returned bytes may not be 4-byte aligned inside their buffer.
+    const logProbs = new Float32Array(out.byteLength >> 2);
+    new Uint8Array(logProbs.buffer).set(out);
+    return { log_probs: { type: "float32" as const, data: logProbs, dims: [1, logProbs.length / vocab, vocab] } };
+  };
+  const peek = native.peek?.bind(native);
   return {
     holdsState: true,
-    async run(feeds) {
-      const x = feeds.x.data as Float32Array;
-      const out = await native.run(new Uint8Array(x.buffer, x.byteOffset, x.byteLength));
-      // Copy: the returned bytes may not be 4-byte aligned inside their buffer.
-      const logProbs = new Float32Array(out.byteLength >> 2);
-      new Uint8Array(logProbs.buffer).set(out);
-      return { log_probs: { type: "float32", data: logProbs, dims: [1, logProbs.length / vocab, vocab] } };
-    },
+    run: (feeds) => call((x) => native.run(x), feeds),
+    // Older native builds have no look-ahead; the listener then simply skips it.
+    peek: peek ? (feeds) => call(peek, feeds) : undefined,
     reset: () => native.reset(),
     release: () => native.release(),
   };

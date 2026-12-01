@@ -63,8 +63,10 @@ export class ReciteEngine {
   private listenStartMs = 0;
   /** Timing of this listening run, summed up in the log at stop (see perfSummary). */
   private perf = newPerf();
-  /** Clock time (ms since listening began) at which each word lit up in this run. */
+  /** Audio time (ms since listening began) at which each word lit up in this run. */
   private shownAtMs = new Map<number, number>();
+  /** Microphone chunks waiting to be processed: the look-ahead is skipped while the model is behind. */
+  private pending = 0;
   private starting: Promise<void> | null = null;
   private stopping: Promise<ReciteEngineState> | null = null;
 
@@ -271,7 +273,10 @@ export class ReciteEngine {
     const samples = new Float32Array(pcm16.length);
     for (let i = 0; i < pcm16.length; i++) samples[i] = pcm16[i] / 0x8000;
     const arrived = Date.now();
-    this.chain = this.chain.then(() => this.process(run, samples, arrived));
+    this.pending++;
+    this.chain = this.chain.then(() => this.process(run, samples, arrived)).finally(() => {
+      this.pending--;
+    });
   }
 
   private async process(run: number, samples: Float32Array, arrived: number): Promise<void> {
@@ -286,10 +291,29 @@ export class ReciteEngine {
       for (const t of tokens) this.heardSinceLog += t.p;
       this.apply(aligner.push(tokens, listener.frames));
       const t2 = Date.now();
-      addPerf(this.perf, t0 - arrived, t1 - t0, t2 - t1);
+      // The model hears in 320 ms steps. Between steps, decode the audio already in hand from a
+      // look-ahead and light words up from it: about 200 ms sooner. Nothing is committed from it.
+      let peekMs = 0;
+      if (this.pending <= 1) {
+        const ahead = await listener.peek();
+        if (run !== this.run) return;
+        if (ahead.length > 0) this.advanceTo(aligner.peekCursor(ahead, listener.frames));
+        peekMs = Date.now() - t2;
+      }
+      addPerf(this.perf, t0 - arrived, t1 - t0, t2 - t1, peekMs);
     } catch (e) {
       this.fail(run, e);
     }
+  }
+
+  /** Light words up to `cursor` (never back). */
+  private advanceTo(cursor: number): void {
+    if (cursor <= this.state.wordCursor) return;
+    this.lastAdvanceMs = Date.now();
+    const audioMs = (this.samplesIn / this.source.sampleRate) * 1000;
+    for (let i = this.state.wordCursor; i < cursor; i++) if (!this.shownAtMs.has(i)) this.shownAtMs.set(i, audioMs);
+    this.state = { ...this.state, wordCursor: cursor, ...this.position(cursor), stuckHint: false };
+    this.emitNow();
   }
 
   private apply(update: AlignerUpdate): void {
@@ -325,7 +349,10 @@ export class ReciteEngine {
     const advanced = cursor !== this.state.wordCursor;
     if (advanced) {
       this.lastAdvanceMs = Date.now();
-      for (let i = this.state.wordCursor; i < cursor; i++) if (!this.shownAtMs.has(i)) this.shownAtMs.set(i, this.lastAdvanceMs - this.listenStartMs);
+      // Audio time, not clock time: the delay measured is the listener's and the aligner's, and it
+      // holds even when the audio source drifts from the clock (the simulator's file replay does).
+      const audioMs = (this.samplesIn / this.source.sampleRate) * 1000;
+      for (let i = this.state.wordCursor; i < cursor; i++) if (!this.shownAtMs.has(i)) this.shownAtMs.set(i, audioMs);
     }
     this.state = {
       ...this.state,
@@ -402,20 +429,22 @@ interface Perf {
   wait: number[];
   listen: number[];
   align: number[];
+  peek: number[];
   lit: number[];
 }
 
 function newPerf(): Perf {
-  return { chunks: 0, wait: [], listen: [], align: [], lit: [] };
+  return { chunks: 0, wait: [], listen: [], align: [], peek: [], lit: [] };
 }
 
-function addPerf(p: Perf, wait: number, listen: number, align: number): void {
+function addPerf(p: Perf, wait: number, listen: number, align: number, peek: number): void {
   p.chunks++;
   // Kept small: a long session must not grow these without bound.
   if (p.wait.length < 3000) {
     p.wait.push(wait);
     p.listen.push(listen);
     p.align.push(align);
+    p.peek.push(peek);
   }
 }
 
@@ -428,5 +457,5 @@ function stats(xs: number[]): string {
 
 /** Median/p90/max in ms of each measure, for the log. */
 function perfSummary(p: Perf): Record<string, string | number> {
-  return { chunks: p.chunks, waitMs: stats(p.wait), listenMs: stats(p.listen), alignMs: stats(p.align), litAfterWordMs: stats(p.lit), words: p.lit.length };
+  return { chunks: p.chunks, waitMs: stats(p.wait), listenMs: stats(p.listen), alignMs: stats(p.align), peekMs: stats(p.peek), litAfterWordMs: stats(p.lit), words: p.lit.length };
 }

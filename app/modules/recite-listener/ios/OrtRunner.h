@@ -23,6 +23,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// One step: `x` is window x mels float32. Returns frames x vocab float32 log-probabilities.
 - (nullable NSData *)runWithInput:(NSData *)x error:(NSError **)error;
 
+/// Like `runWithInput`, but the streaming state is left as it was: a look-ahead over audio
+/// the next real step will decode again.
+- (nullable NSData *)peekWithInput:(NSData *)x error:(NSError **)error;
+
 @end
 
 NS_ASSUME_NONNULL_END

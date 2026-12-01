@@ -124,6 +124,14 @@ static size_t ElementSize(ONNXTensorElementDataType type) {
 }
 
 - (nullable NSData *)runWithInput:(NSData *)x error:(NSError **)error {
+  return [self step:x commit:YES error:error];
+}
+
+- (nullable NSData *)peekWithInput:(NSData *)x error:(NSError **)error {
+  return [self step:x commit:NO error:error];
+}
+
+- (nullable NSData *)step:(NSData *)x commit:(BOOL)commit error:(NSError **)error {
   const size_t expected = (size_t)_window * (size_t)_mels * sizeof(float);
   if (x.length != expected) {
     if (error) *error = MakeError([NSString stringWithFormat:@"Expected %zu bytes of features, got %lu", expected, (unsigned long)x.length]);
@@ -139,24 +147,33 @@ static size_t ElementSize(ONNXTensorElementDataType type) {
     inputs.reserve(_inputNames.size());
     for (size_t i = 0; i < _inputNames.size(); i++) {
       if (i == _xIndex) inputs.push_back(std::move(xValue));
-      else inputs.push_back(std::move(_states[i]));
+      else if (commit) inputs.push_back(std::move(_states[i]));
+      else {
+        // A view over the kept state: ONNX Runtime reads inputs and never writes them.
+        Ort::Value &kept = _states[i];
+        const auto &shape = _inputShapes[i];
+        const size_t bytes = kept.GetTensorTypeAndShapeInfo().GetElementCount() * ElementSize(_inputTypes[i]);
+        inputs.push_back(Ort::Value::CreateTensor(cpu, kept.GetTensorMutableRawData(), bytes, shape.data(), shape.size(), _inputTypes[i]));
+      }
     }
     std::vector<Ort::Value> outputs = _session->Run(Ort::RunOptions{nullptr}, _inputNamePtrs.data(), inputs.data(), inputs.size(),
                                                     _outputNamePtrs.data(), _outputNamePtrs.size());
-    for (size_t i = 0; i < _inputNames.size(); i++) {
-      if (i == _xIndex) continue;
-      _states[i] = std::move(outputs[(size_t)_nextFrom[i]]);
+    if (commit) {
+      for (size_t i = 0; i < _inputNames.size(); i++) {
+        if (i == _xIndex) continue;
+        _states[i] = std::move(outputs[(size_t)_nextFrom[i]]);
+      }
     }
     Ort::Value &lp = outputs[(size_t)_logProbsIndex];
     const size_t count = lp.GetTensorTypeAndShapeInfo().GetElementCount();
     return [NSData dataWithBytes:lp.GetTensorData<float>() length:count * sizeof(float)];
   } catch (const Ort::Exception &e) {
     // The state tensors were moved into the failed call: start from a clean state.
-    [self reset];
+    if (commit) [self reset];
     if (error) *error = MakeError([NSString stringWithFormat:@"ONNX Runtime: %s", e.what()]);
     return nil;
   } catch (const std::exception &e) {
-    [self reset];
+    if (commit) [self reset];
     if (error) *error = MakeError([NSString stringWithFormat:@"%s", e.what()]);
     return nil;
   }

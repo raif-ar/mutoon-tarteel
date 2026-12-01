@@ -24,6 +24,7 @@ const VERBOSE = flags.has("--verbose");
 const MAX_FALSE_REDS = flagVal("max-false-reds", 0);
 const THRESHOLD = flagVal("threshold", undefined);
 const STEP = 8; // frames per replay step (320 ms)
+const PEEK = !flags.has("--no-peek"); // light words up from the listener's look-ahead too, as the app does (--no-peek: without it)
 const FRAME_MS = 40;
 
 // ---- load the shipped TypeScript ----
@@ -82,7 +83,8 @@ async function hear(wav) {
   const t0 = performance.now();
   for (let i = 0; i < samples.length; i += 1600) {
     tokens.push(...(await listener.push(samples.subarray(i, i + 1600))));
-    pushes.push({ audio: Math.min(samples.length, i + 1600) / 640, now: listener.frames, n: tokens.length });
+    const peek = PEEK ? await listener.peek() : [];
+    pushes.push({ audio: Math.min(samples.length, i + 1600) / 640, now: listener.frames, n: tokens.length, peek });
   }
   tokens.push(...(await listener.end()));
   cpuMs += performance.now() - t0; audioMs += (samples.length / 16000) * 1000;
@@ -110,7 +112,8 @@ function runSession(tokens, frames, lineIds, opts = {}) {
     for (const p of tokens.pushes) {
       const u = al.push(tokens.slice(k, p.n), p.now);
       k = p.n;
-      verdicts.push(...u.verdicts); cursor = u.cursor;
+      verdicts.push(...u.verdicts); cursor = Math.max(cursor, u.cursor);
+      if (p.peek?.length) cursor = Math.max(cursor, al.peekCursor(p.peek, p.now));
       while (shownAt.length < cursor) shownAt.push(p.audio);
     }
     // The microphone keeps delivering silence until the reciter taps stop.

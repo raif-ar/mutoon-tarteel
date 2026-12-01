@@ -40,6 +40,14 @@ public class ReciteListenerModule: Module {
     }
     .runOnQueue(queue)
 
+    AsyncFunction("peek") { (x: Data) -> Data in
+      guard let runner = self.runner else {
+        throw Exception(name: "ERR_LISTENER_NOT_LOADED", description: "The listener model is not loaded")
+      }
+      return try runner.peek(withInput: x)
+    }
+    .runOnQueue(queue)
+
     AsyncFunction("reset") {
       self.runner?.reset()
     }

@@ -253,6 +253,27 @@ export class PhonemeAligner {
     return this.align(now, settle ? "settle" : "live");
   }
 
+  /**
+   * Where the cursor would be with some extra, not yet final phonemes (the listener's look-ahead).
+   * Changes nothing: every bit of state is put back, so the phonemes may later decode differently.
+   */
+  peekCursor(tokens: HeardPhoneme[], nowFrame: number): number {
+    if (tokens.length === 0) return this.cursor;
+    const saved = {
+      committed: this.committed, cursor: this.cursor, heard: this.heard.slice(), lastSym: this.lastSym,
+      lastFrame: this.lastFrame, alignedAt: this.alignedAt, first: this.first, slipped: new Set(this.slipped),
+      prevFrame: this.prevFrame, softTail: this.softTail.slice(), inSkipRun: this.inSkipRun, recent: this.recent.slice(),
+    };
+    const debug = this.debug;
+    this.debug = null;
+    try {
+      return this.push(tokens, nowFrame).cursor;
+    } finally {
+      this.debug = debug;
+      Object.assign(this, saved);
+    }
+  }
+
   /** Recording stopped: commit everything the alignment front has reached. */
   finish(nowFrame?: number): AlignerUpdate {
     return this.align(nowFrame ?? this.lastFrame, "final");
