@@ -1,6 +1,6 @@
 # Mutoon: Apple HIG audit (2026-12-01)
 
-Checked against `feat/on-device-recite` at 1fa89cf, every route in
+Checked against `feat/on-device-recite` at 1fa89cf (the revamp is rebased onto a27c8cb), every route in
 `app/app/` and every component in `app/src/components/`. HIG pages fetched
 on 2026-12-01 from developer.apple.com/design/human-interface-guidelines/.
 
@@ -20,7 +20,7 @@ on 2026-12-01 from developer.apple.com/design/human-interface-guidelines/.
 | 10 | The pre-permission button says "Allow microphone" | `onboarding.tsx` | privacy ("don't call that button Allow") | Renamed "Continue"; it still opens the system prompt |
 | 11 | VoiceOver gaps: onboarding pace rows, matn page, line picker, hero and matn cards, streak pill, rings and progress bars without values | per-screen table below | accessibility / VoiceOver | Roles, labels, selected states, progress values |
 | 12 | 23 corner radii, 14 side paddings, two inks (#1A1F2E and #16211E), a red tint that is not the app's red | grep, `SlipTile.tsx:39` | color (consistency) | 6 radii, 4 pt spacing scale, one ink, one red |
-| 13 | Seven header patterns, buttons built five ways, two line-badge styles, two section-label styles, two stat-card specs, chevrons leading on one row type and trailing on the rest | per-screen table | consistency | Shared ScreenHeader, Cta, LineRow, section label and stat card everywhere |
+| 13 | Seven header patterns, buttons built five ways, two line-badge styles, two section-label styles, two stat-card specs | per-screen table | consistency | Shared ScreenHeader, Cta, one line-badge style (Listen keeps it on the right of its right-to-left row), section label and stat card everywhere. Section rows keep their leading chevron on purpose: their titles read right to left |
 
 ## Per screen (main findings)
 
@@ -41,6 +41,8 @@ on 2026-12-01 from developer.apple.com/design/human-interface-guidelines/.
 | Listening check | Hand-made header and button | `listening-check.tsx:58, 93` |
 
 ## Left for later
+
+- The Library hero's small white text on teal is 4.14:1: fine for the bold title (bold needs 3:1), short of 4.5:1 for the 12-15 pt line under it. Fix: a darker teal fill for the hero only (#0A7A6E gives 5.22:1).
 
 - Recite (`recite.tsx`, `ReciteMushafView.tsx`, `ReciteToolbar.tsx`) only got the
   token rename, dark mode, haptics and scaling, because the engine work on
