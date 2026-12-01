@@ -444,7 +444,8 @@ const useStyles = makeStyles((t) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  segBtnOn: { backgroundColor: t.c.surfaceRaised, ...t.shadow.card },
+  // In dark the raised surface is too close to the track; a stronger fill reads as selected.
+  segBtnOn: { backgroundColor: t.dark ? t.c.fillStrong : t.c.surfaceRaised, ...t.shadow.card },
   segText: { ...t.type.callout, color: t.c.labelSecondary },
   segTextOn: { color: t.c.label },
 }));
