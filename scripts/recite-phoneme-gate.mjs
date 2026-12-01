@@ -77,10 +77,16 @@ async function hear(wav) {
   const samples = readAudio(wav);
   const listener = createListener(manifest0, backend);
   const tokens = [];
+  // What the app sees after each 100 ms of microphone audio: the phonemes decoded so far and the listener clock.
+  const pushes = [];
   const t0 = performance.now();
-  for (let i = 0; i < samples.length; i += 1600) tokens.push(...(await listener.push(samples.subarray(i, i + 1600))));
+  for (let i = 0; i < samples.length; i += 1600) {
+    tokens.push(...(await listener.push(samples.subarray(i, i + 1600))));
+    pushes.push({ audio: Math.min(samples.length, i + 1600) / 640, now: listener.frames, n: tokens.length });
+  }
   tokens.push(...(await listener.end()));
   cpuMs += performance.now() - t0; audioMs += (samples.length / 16000) * 1000;
+  tokens.pushes = pushes;
   return { tokens, frames: Math.ceil((samples.length / 16000) * 1000 / FRAME_MS) };
 }
 
@@ -98,17 +104,42 @@ function runSession(tokens, frames, lineIds, opts = {}) {
   /** Frame at which each word was first shown as recited (the on-screen cursor passed it). */
   const shownAt = [];
   let k = 0, cursor = 0;
-  for (let now = STEP; now <= frames + STEP; now += STEP) {
-    const batch = [];
-    while (k < tokens.length && tokens[k].end <= now) batch.push(tokens[k++]);
-    const u = al.push(batch, now);
-    verdicts.push(...u.verdicts); cursor = u.cursor;
-    while (shownAt.length < cursor) shownAt.push(now);
+  if (tokens.pushes) {
+    // As the app runs: one aligner call per 100 ms of audio, with the phonemes the listener had decoded by then.
+    // shownAt is then the audio time (in 40 ms frames) at which the word lit up, model delay included.
+    for (const p of tokens.pushes) {
+      const u = al.push(tokens.slice(k, p.n), p.now);
+      k = p.n;
+      verdicts.push(...u.verdicts); cursor = u.cursor;
+      while (shownAt.length < cursor) shownAt.push(p.audio);
+    }
+    // The microphone keeps delivering silence until the reciter taps stop.
+    for (let extra = 1; extra <= 20; extra++) {
+      const last = tokens.pushes[tokens.pushes.length - 1];
+      const u = al.push(tokens.slice(k), last.now + Math.floor((extra * 2.5)));
+      k = tokens.length;
+      verdicts.push(...u.verdicts); cursor = u.cursor;
+      while (shownAt.length < cursor) shownAt.push(last.audio + extra * 2.5);
+    }
+  } else {
+    for (let now = STEP; now <= frames + STEP; now += STEP) {
+      const batch = [];
+      while (k < tokens.length && tokens[k].end <= now) batch.push(tokens[k++]);
+      const u = al.push(batch, now);
+      verdicts.push(...u.verdicts); cursor = u.cursor;
+      while (shownAt.length < cursor) shownAt.push(now);
+    }
   }
   const liveCursor = cursor;
+  /** Audio time (40 ms frames) at which the listener delivered the phoneme ending at each frame: the floor for lighting up. */
+  const deliveredAt = new Map();
+  if (tokens.pushes) {
+    let j = 0;
+    for (const p of tokens.pushes) { for (; j < p.n; j++) if (!deliveredAt.has(tokens[j].end)) deliveredAt.set(tokens[j].end, p.audio); }
+  }
   const u = al.finish(frames + STEP);
   verdicts.push(...u.verdicts);
-  return { words, verdicts, cursor: u.cursor, liveCursor, shownAt };
+  return { words, verdicts, cursor: u.cursor, liveCursor, shownAt, deliveredAt };
 }
 
 function concat(files, name) {
@@ -122,7 +153,7 @@ function concat(files, name) {
 
 const EVAL = join(root, "samples/asr-eval"), SEED = join(root, "samples/scribe-seeded");
 const manifest = JSON.parse(readFileSync(join(EVAL, "manifest.json"), "utf8"));
-const stats = { cleanWords: 0, falseReds: 0, planted: 0, caught: 0, extraReds: 0, lat: [], shownLat: [], shownLatLater: [], unjudged: 0 };
+const stats = { cleanWords: 0, falseReds: 0, planted: 0, caught: 0, extraReds: 0, lat: [], shownLat: [], shownLatLater: [], floorLat: [], unjudged: 0 };
 const verdictOf = (r, i) => r.verdicts.find((y) => y.index === i && !y.ok) ?? r.verdicts.find((y) => y.index === i);
 const show = (r) => r.words.map((x, i) => { const v = verdictOf(r, i); return !v ? `${x.w}(–)` : v.ok ? `${x.w}(${v.err.toFixed(2)} c${v.consBad.toFixed(1)}/${v.cons} conf${v.conf.toFixed(2)} f${v.startFrame}-${v.endFrame})` : `RED[${v.kind}] ${x.w}(${v.err.toFixed(2)} c${v.consBad.toFixed(1)}/${v.cons} conf${v.conf.toFixed(2)} f${v.startFrame}-${v.endFrame} heard ${heardToArabic(v.heard)})`; }).join("  ");
 function score(label, r, plantedIdx = []) {
@@ -131,9 +162,14 @@ function score(label, r, plantedIdx = []) {
     if (!v) { stats.unjudged++; continue; }
     if (v.endFrame >= 0) stats.lat.push((v.atFrame - v.endFrame) * FRAME_MS);
     if (v.endFrame >= 0 && r.shownAt[i] !== undefined) {
-      stats.shownLat.push((r.shownAt[i] - v.endFrame) * FRAME_MS);
+      // From the end of the word's last sound (its CTC spike frame) to the moment it lit up.
+      const lag = (r.shownAt[i] - (v.endFrame + 1)) * FRAME_MS;
+      if (process.env.LAGDUMP) console.log(`LAG ${label} w${i} ${r.words[i].w} lag=${lag} floor=${((r.deliveredAt?.get(v.endFrame) ?? NaN) - (v.endFrame + 1)) * FRAME_MS} ok=${v.ok} err=${v.err.toFixed(2)}`); // LAGDUMP=1: every word's delay
+      stats.shownLat.push(lag);
       // The first words after a start wait for a second clearly heard word; report the rest apart.
-      if (i >= 3) stats.shownLatLater.push((r.shownAt[i] - v.endFrame) * FRAME_MS);
+      if (i >= 3) stats.shownLatLater.push(lag);
+      const floor = r.deliveredAt?.get(v.endFrame);
+      if (floor !== undefined) stats.floorLat.push((floor - (v.endFrame + 1)) * FRAME_MS);
     }
     if (plantedIdx.includes(i)) { if (!v.ok) stats.caught++; }
     else { stats.cleanWords++; if (!v.ok) { plantedIdx.length ? stats.extraReds++ : stats.falseReds++; } }
@@ -423,6 +459,8 @@ console.log(`followed well, then other speech: ${afterLock.leaked} of ${afterLoc
 console.log(`other speech first, then the recitation: ${other.chatterShown} words shown early, ${other.afterChatterReds} reds, cursor ${other.afterChatterCursor}/${other.afterChatterWords}`);
 const later = stats.shownLatLater.sort((a, b) => a - b);
 const lpct = (q) => (later.length ? later[Math.min(later.length - 1, Math.floor(later.length * q))] : 0);
+const fl = stats.floorLat.sort((a, b) => a - b);
+console.log(`the listener delivers a word's last sound after it ended: median ${fl[Math.floor(fl.length / 2)] ?? 0} ms, p90 ${fl[Math.floor(fl.length * 0.9)] ?? 0} ms (the model's 320 ms steps and look-ahead: the floor for lighting up)`);
 console.log(`word lights up after it ended: median ${spct(0.5)} ms, p90 ${spct(0.9)} ms, max ${shownLat[shownLat.length - 1] ?? 0} ms; from the fourth word of a session on: median ${lpct(0.5)} ms, p90 ${lpct(0.9)} ms`);
 console.log(`verdict delay after the word ended: median ${pct(0.5)} ms, p90 ${pct(0.9)} ms, max ${lat[lat.length - 1] ?? 0} ms`);
 console.log(`listener speed: ${(audioMs / cpuMs).toFixed(0)}x real time on this machine (onnxruntime-node, 1 thread)`);

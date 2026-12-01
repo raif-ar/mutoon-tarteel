@@ -61,6 +61,10 @@ export class ReciteEngine {
   /** Samples received and when listening began: the log compares audio time with clock time. */
   private samplesIn = 0;
   private listenStartMs = 0;
+  /** Timing of this listening run, summed up in the log at stop (see perfSummary). */
+  private perf = newPerf();
+  /** Clock time (ms since listening began) at which each word lit up in this run. */
+  private shownAtMs = new Map<number, number>();
   private starting: Promise<void> | null = null;
   private stopping: Promise<ReciteEngineState> | null = null;
 
@@ -156,6 +160,8 @@ export class ReciteEngine {
       this.lastAdvanceMs = this.lastLoudMs = this.heardLoggedMs = this.listenStartMs = Date.now();
       this.heardSinceLog = "";
       this.samplesIn = 0;
+      this.perf = newPerf();
+      this.shownAtMs.clear();
       this.patch({ isListening: true, isPreparing: false, inputLevel: 0, lowInput: false });
       this.tickTimer = setInterval(() => this.tick(run), TICK_MS);
       reciteLog.listen("start", { fromWord: this.state.wordCursor });
@@ -224,6 +230,7 @@ export class ReciteEngine {
       slips: this.state.mistakes.length,
       audioSec: Number((this.samplesIn / this.source.sampleRate).toFixed(1)),
       clockSec: Number(((Date.now() - this.listenStartMs) / 1000).toFixed(1)),
+      perf: perfSummary(this.perf),
     });
     this.emitNow();
     return this.state;
@@ -263,24 +270,36 @@ export class ReciteEngine {
     if (rms >= LOW_INPUT_RMS) this.lastLoudMs = Date.now();
     const samples = new Float32Array(pcm16.length);
     for (let i = 0; i < pcm16.length; i++) samples[i] = pcm16[i] / 0x8000;
-    this.chain = this.chain.then(() => this.process(run, samples));
+    const arrived = Date.now();
+    this.chain = this.chain.then(() => this.process(run, samples, arrived));
   }
 
-  private async process(run: number, samples: Float32Array): Promise<void> {
+  private async process(run: number, samples: Float32Array, arrived: number): Promise<void> {
     const listener = this.listener;
     const aligner = this.aligner;
     if (run !== this.run || !listener || !aligner) return;
     try {
+      const t0 = Date.now();
       const tokens = await listener.push(samples);
       if (run !== this.run) return;
+      const t1 = Date.now();
       for (const t of tokens) this.heardSinceLog += t.p;
       this.apply(aligner.push(tokens, listener.frames));
+      const t2 = Date.now();
+      addPerf(this.perf, t0 - arrived, t1 - t0, t2 - t1);
     } catch (e) {
       this.fail(run, e);
     }
   }
 
   private apply(update: AlignerUpdate): void {
+    if (this.listenStartMs > 0) {
+      for (const v of update.verdicts) {
+        const shown = this.shownAtMs.get(v.index);
+        // From the end of the word's last sound to the moment it lit up, as the reciter saw it.
+        if (shown !== undefined && v.endFrame >= 0) this.perf.lit.push(shown - (v.endFrame + 1) * LISTENER_FRAME_MS);
+      }
+    }
     if (update.verdicts.length > 0) {
       // What was heard for every judged word: the only way to see later why a word went red or green.
       reciteLog.listen("words", { cursor: update.cursor, v: update.verdicts.map((v) => `${v.index}:${v.ok ? "ok" : v.kind ?? "wrong"}:${v.err.toFixed(2)}:${v.heard}`) });
@@ -303,15 +322,21 @@ export class ReciteEngine {
     }
     const cursor = Math.max(this.state.wordCursor, update.cursor);
     if (cursor === this.state.wordCursor && mistakes === this.state.mistakes) return;
-    if (cursor !== this.state.wordCursor) this.lastAdvanceMs = Date.now();
+    const advanced = cursor !== this.state.wordCursor;
+    if (advanced) {
+      this.lastAdvanceMs = Date.now();
+      for (let i = this.state.wordCursor; i < cursor; i++) if (!this.shownAtMs.has(i)) this.shownAtMs.set(i, this.lastAdvanceMs - this.listenStartMs);
+    }
     this.state = {
       ...this.state,
       wordCursor: cursor,
       ...this.position(cursor),
       mistakes,
-      stuckHint: cursor !== this.state.wordCursor ? false : this.state.stuckHint,
+      stuckHint: advanced ? false : this.state.stuckHint,
     };
-    this.emitSoon();
+    // A word lighting up goes to the screen at once; only slip-only changes wait for the debounce.
+    if (advanced) this.emitNow();
+    else this.emitSoon();
   }
 
   private tick(run: number): void {
@@ -369,4 +394,39 @@ export class ReciteEngine {
     }
     for (const l of this.listeners) l(this.state);
   }
+}
+
+/** Per-run timing: how long audio waited, the listener (filterbank and model) and the aligner took, and how late words lit up. */
+interface Perf {
+  chunks: number;
+  wait: number[];
+  listen: number[];
+  align: number[];
+  lit: number[];
+}
+
+function newPerf(): Perf {
+  return { chunks: 0, wait: [], listen: [], align: [], lit: [] };
+}
+
+function addPerf(p: Perf, wait: number, listen: number, align: number): void {
+  p.chunks++;
+  // Kept small: a long session must not grow these without bound.
+  if (p.wait.length < 3000) {
+    p.wait.push(wait);
+    p.listen.push(listen);
+    p.align.push(align);
+  }
+}
+
+function stats(xs: number[]): string {
+  if (xs.length === 0) return "-";
+  const s = [...xs].sort((a, b) => a - b);
+  const at = (q: number) => Math.round(s[Math.min(s.length - 1, Math.floor(s.length * q))]);
+  return `${at(0.5)}/${at(0.9)}/${Math.round(s[s.length - 1])}`;
+}
+
+/** Median/p90/max in ms of each measure, for the log. */
+function perfSummary(p: Perf): Record<string, string | number> {
+  return { chunks: p.chunks, waitMs: stats(p.wait), listenMs: stats(p.listen), alignMs: stats(p.align), litAfterWordMs: stats(p.lit), words: p.lit.length };
 }

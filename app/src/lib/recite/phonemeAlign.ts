@@ -533,26 +533,32 @@ export class PhonemeAligner {
       let cons = 0;
       let consBad = 0;
       let heardLen = 0;
+      let heardCons = 0;
+      let consHit = 0;
       let first = -1;
       let last = -1;
       for (let q = start; q < end; q++) {
         c += cost[q];
         hits += matched[q];
         heardLen += heardOn[q].length;
+        for (const ch of heardOn[q]) if (!isVowel(ch) && ch !== "و" && ch !== "ي") heardCons++;
+        if (matched[q] && !isVowel(ref[q]) && ref[q] !== "و" && ref[q] !== "ي") consHit++;
         if (first < 0 && frameFirst[q] >= 0) first = frameFirst[q];
         if (frameOn[q] > last) last = frameOn[q];
         if (!isVowel(ref[q])) { cons++; consBad += Math.min(1, cost[q]); }
       }
       const len = Math.max(1, end - start);
       // extra: sounds heard inside the word that are not part of it; span: frames it was spread over.
-      return { err: c / len, hits, len, cons, consBad, extra: heardLen - hits, span: first >= 0 ? last - first : 0 };
+      // extraCons: consonants heard inside the word beyond the ones matched to it (glides and vowels aside).
+      return { err: c / len, hits, len, cons, consBad, extra: heardLen - hits, extraCons: Math.max(0, heardCons - consHit), span: first >= 0 ? last - first : 0 };
     };
     /** Word k: 2 = clearly heard, 1 = would pass as recited, 0 = neither. */
     const heardAs = (k: number): number => {
       const e = evidence(k);
       // Clear: the right sounds, nothing much besides them, and not spread thin over time. Other
       // speech can hit a word's sounds by chance, but it brings its own sounds along.
-      const clean = e.extra <= 1 && e.span <= 10 + 6 * e.len;
+      // A long vowel heard as a vowel plus a glide (قُو as qaw) is not foreign: only extra consonants count.
+      const clean = e.extra <= 2 && e.extraCons === 0 && e.span <= 10 + 6 * e.len;
       if (clean && e.cons >= 2 && e.err <= SOLID_ERR && e.consBad <= 0.4 * e.cons && e.hits / e.len >= 0.6) return 2;
       return e.hits > 0 && !isSlip(e.err, e.consBad, e.cons, false, this.opts) ? 1 : 0;
     };
@@ -570,6 +576,11 @@ export class PhonemeAligner {
      * `showOnly`: for lighting a word up (not judging it), one passable word is let through while
      * the reciter is clearly being followed, so short and softly spoken words do not lag.
      */
+    const openingWord = (k: number): boolean => {
+      for (let j = 0; j < k; j++) if (evidence(j).cons >= 2 || heardAs(j) === 0) return false;
+      const e = evidence(k);
+      return e.err <= 0.1;
+    };
     const release = (n: number, seen: number, showOnly = false): number => {
       if (!this.opts.requireEvidence) return n;
       const before = this.recent;
@@ -582,7 +593,12 @@ export class PhonemeAligner {
       let out = 0;
       for (let k = 0; k < n; k++) {
         if (!flags[k]) continue;
-        const paired = at(k - 1) || at(k - 2) || at(k + 1) || at(k + 2);
+        // The first word of a session has no clear word before it to pair with, and waiting for the
+        // next one held it back about two seconds. Released on its own when it is heard almost
+        // exactly, right where the recitation starts (no stray sounds before it; short one-consonant
+        // words before it, which can never count as clear, may come along).
+        const opening = before.length === 0 && out === 0 && trail === 0 && openingWord(k);
+        const paired = opening || at(k - 1) || at(k - 2) || at(k + 1) || at(k + 2);
         if (!paired && !(trust() >= 3 && k - out <= 2)) continue;
         for (let q = out; q <= k; q++) {
           hist.push(flags[q]);
