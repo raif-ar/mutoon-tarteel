@@ -52,10 +52,10 @@ export function Press({
   const reduceMotion = useReducedMotion();
 
   const animatedStyle = useAnimatedStyle(() => {
-    const p = withTiming(pressed.value, { duration: motion.press, easing: EASE });
+    const timing = { duration: motion.press, easing: EASE };
     return reduceMotion
-      ? { opacity: 1 - p * 0.3 }
-      : { transform: [{ scale: 1 - p * (1 - scale) }] };
+      ? { opacity: withTiming(pressed.value ? 0.7 : 1, timing) }
+      : { transform: [{ scale: withTiming(pressed.value ? scale : 1, timing) }] };
   });
 
   return (

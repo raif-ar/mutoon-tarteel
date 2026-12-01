@@ -80,6 +80,8 @@ const useStyles = makeStyles((t) => ({
   subtitle: {
     ...t.type.caption,
     fontFamily: t.type.footnote.fontFamily,
+    // Room for an Arabic span (harakat) inside the subtitle.
+    lineHeight: 22,
     color: t.c.labelSecondary,
     textAlign: "center",
   },

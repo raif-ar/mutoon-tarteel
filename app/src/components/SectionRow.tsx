@@ -2,7 +2,7 @@ import { Text, View } from "react-native";
 import { fonts } from "../theme/fonts";
 import { makeStyles, useTheme } from "../theme/theme";
 import { scaleCap } from "../theme/tokens";
-import { CheckIcon, ChevronRightIcon } from "./MutoonIcons";
+import { CheckIcon, ChevronLeftIcon } from "./MutoonIcons";
 import { Press } from "./ui/Press";
 import { Ring } from "./ui/Ring";
 
@@ -51,6 +51,17 @@ export function SectionRow({
       accessibilityLabel={`${titleAr}, ${sub}${complete ? ", done" : ""}`}
     >
       <View style={s.card}>
+        <ChevronLeftIcon size={15} color={t.c.icon} />
+        {/* Arabic content reads right to left: the chevron points the way it reads, at the far end. */}
+        <View style={s.body}>
+          <Text style={s.title} numberOfLines={1}>
+            {titleAr}
+          </Text>
+          <Text style={s.sub} numberOfLines={1}>
+            {sub}
+          </Text>
+        </View>
+
         {complete ? (
           <View style={[s.state, s.stateDone]}>
             <CheckIcon size={14} />
@@ -76,17 +87,6 @@ export function SectionRow({
           <View style={[s.state, known && s.stateNone]} />
         )}
 
-        {/* The Arabic title stays right-aligned; the chevron trails like every other row. */}
-        <View style={s.body}>
-          <Text style={s.title} numberOfLines={1}>
-            {titleAr}
-          </Text>
-          <Text style={s.sub} numberOfLines={1}>
-            {sub}
-          </Text>
-        </View>
-
-        <ChevronRightIcon size={15} color={t.c.icon} />
       </View>
     </Press>
   );

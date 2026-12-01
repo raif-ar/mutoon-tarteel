@@ -9,6 +9,7 @@
     "icon": "./assets/icon.png",
     "plugins": [
       "expo-router",
+      "./plugins/withPodsMinDeploymentTarget",
       "expo-sqlite",
       "expo-dev-client",
       [
