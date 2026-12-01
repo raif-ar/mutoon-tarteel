@@ -18,5 +18,5 @@ export default function IndexGate() {
   if (onboarded === null) {
     return <View style={{ flex: 1, backgroundColor: t.c.bg }} />;
   }
-  return <Redirect href={onboarded ? "/library" : "/onboarding"} />;
+  return <Redirect href={onboarded ? "/today" : "/onboarding"} />;
 }

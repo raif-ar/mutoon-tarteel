@@ -1,11 +1,10 @@
+import type { SFSymbol } from "expo-symbols";
 import { useCallback, useEffect, useState } from "react";
-import { AccessibilityInfo, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Cta } from "../src/components/ui/Cta";
-import { ScreenHeader } from "../src/components/ui/ScreenHeader";
-import { runListeningCheck, type ListeningCheckResult } from "../src/lib/recite/listeningCheck";
-import { isListenerAvailable } from "../src/lib/recite/nativeListener";
-import { makeStyles } from "../src/theme/theme";
+import { AccessibilityInfo, ScrollView, Text, View } from "react-native";
+import { runListeningCheck, type ListeningCheckResult } from "../../src/lib/recite/listeningCheck";
+import { isListenerAvailable } from "../../src/lib/recite/nativeListener";
+import { makeStyles, useTheme } from "../../src/theme/theme";
+import { Button, ListSection, Symbol } from "../../src/ui";
 
 type Phase =
   | { kind: "running" }
@@ -14,7 +13,7 @@ type Phase =
 
 /** Settings → Check listening: proves the on-device engine works on this phone. */
 export default function ListeningCheckScreen() {
-  const insets = useSafeAreaInsets();
+  const t = useTheme();
   const s = useStyles();
   const [phase, setPhase] = useState<Phase>({ kind: "running" });
 
@@ -40,14 +39,20 @@ export default function ListeningCheckScreen() {
 
   let title = "Checking…";
   let body = "Playing a short test clip to the listener on this phone.";
+  let icon: SFSymbol = "waveform";
+  let iconColor = t.c.icon;
   if (phase.kind === "done") {
     title = phase.result.ok ? "Listening works" : "Listening needs attention";
     body = phase.result.ok
       ? `All ${phase.result.totalWords} words of the test clip were followed, ${phase.result.speed.toFixed(0)} times faster than real time.`
       : `Only ${phase.result.wordsHeard} of ${phase.result.totalWords} words of the test clip were followed.`;
+    icon = phase.result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill";
+    iconColor = phase.result.ok ? t.c.accent : t.c.streak;
   } else if (phase.kind === "failed") {
     title = "Listening is not working";
     body = phase.message;
+    icon = "xmark.octagon.fill";
+    iconColor = t.c.danger;
   }
 
   // VoiceOver hears the result when the check finishes.
@@ -56,44 +61,45 @@ export default function ListeningCheckScreen() {
   }, [phase, title, body]);
 
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      <ScreenHeader title="Check listening" />
-      <View style={s.card}>
-        <Text
-          style={s.title}
-          testID="listening-check-title"
-          accessibilityRole="header"
-          accessibilityLiveRegion="polite"
-        >
-          {title}
-        </Text>
-        <Text style={s.body} testID="listening-check-body" accessibilityLiveRegion="polite">
-          {body}
-        </Text>
-        <Text style={s.note}>Runs on this phone. Nothing is uploaded.</Text>
-      </View>
+    <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic">
+      <ListSection footer="Runs on this phone. Nothing is uploaded.">
+        <View style={s.status}>
+          <Symbol name={icon} size={28} color={iconColor} />
+          <View style={s.text}>
+            <Text
+              style={s.title}
+              testID="listening-check-title"
+              accessibilityRole="header"
+              accessibilityLiveRegion="polite"
+            >
+              {title}
+            </Text>
+            <Text style={s.body} testID="listening-check-body" accessibilityLiveRegion="polite">
+              {body}
+            </Text>
+          </View>
+        </View>
+      </ListSection>
       {phase.kind !== "running" ? (
         <View style={s.footer}>
-          <Cta label="Run again" onPress={run} size="lg" />
+          <Button title="Run again" onPress={run} />
         </View>
       ) : null}
-    </View>
+    </ScrollView>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  root: { flex: 1, backgroundColor: t.c.bg, direction: "ltr" },
-  card: {
-    marginHorizontal: t.space.gutter,
-    marginTop: t.space.xs,
-    padding: t.space.lg,
-    borderRadius: t.radius.lg,
-    backgroundColor: t.c.surface,
-    gap: t.space.xs,
-    ...t.shadow.card,
+  root: { flex: 1, backgroundColor: t.c.bg },
+  status: {
+    flexDirection: "row",
+    direction: "ltr",
+    alignItems: "flex-start",
+    gap: t.space.sm,
+    padding: t.space.md,
   },
+  text: { flex: 1, minWidth: 0, gap: t.space.xxs },
   title: { ...t.type.title3, color: t.c.label },
-  body: { ...t.type.subhead, color: t.c.label },
-  note: { ...t.type.footnote, color: t.c.labelSecondary, marginTop: t.space.xxs },
-  footer: { paddingHorizontal: t.space.gutter, paddingTop: t.space.md },
+  body: { ...t.type.body, color: t.c.labelSecondary },
+  footer: { marginHorizontal: t.space.md },
 }));

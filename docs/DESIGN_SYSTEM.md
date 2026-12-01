@@ -1,65 +1,68 @@
-# Mutoon design system
+# Mutoon design system (v2, native-first)
 
-One set of tokens for every screen, in `app/src/theme/tokens.ts`, read through
-`useTheme()` / `makeStyles()` in `app/src/theme/theme.ts`. The app follows the
-system appearance (light and dark, `userInterfaceStyle: automatic`).
+Raif's brief (2026-12-01): a radical revamp built the way Apple builds its own
+apps, ignoring the previous look. **Consistency across pages is the one rule
+that cannot be broken.** So every screen is assembled from the same few native
+pieces; nothing is styled one-off.
 
-## Rules (each is checkable)
+## The pieces (and nothing else)
 
-1. **No raw colours in screens.** Every colour is a semantic token (`t.c.*`).
-   Hex and rgba appear only in `tokens.ts`. Matn accent colours come from
-   `t.c.category[...]` / `t.c.categoryText[...]`.
-2. **Text colours meet contrast.** `label` and `labelSecondary` for text.
-   `icon` is for icons and chevrons only, never text. Accent as text is
-   `accentText`, red as text `dangerText`, amber as text `streakText`.
-   Text on an accent fill is `onAccent`.
-3. **Only the type ramp.** `t.type.{largeTitle 34, title1 28, title2 22,
-   title3 20, headline 17, body 17, callout 16, subhead 15, footnote 13,
-   caption 12, caption2 11}` (Apple's iOS text styles at Large) and
-   `t.arabic.{display 30, verse 23, line 19, row 17, inline 15}`. Spread the
-   style, then override `fontFamily` only to change weight
-   (`fonts.uiBold`, `fonts.uiSemiBold`). Nothing under 11.
-4. **Dynamic Type stays on.** Never `allowFontScaling={false}`. Text inside a
-   fixed-size shape (ring, badge, button) gets
-   `maxFontSizeMultiplier={scaleCap.control}`.
-5. **Spacing on the 4pt scale:** `t.space.{xxs 4, xs 8, sm 12, md 16, lg 20,
-   xl 24, xxl 32, xxxl 40, gutter 20}`.
-6. **Radii:** `t.radius.{xs 6 badge, sm 10 chip/segment, md 14 button/row/
-   field/icon tile, lg 20 card, xl 28 sheet/hero, full}`.
-7. **44pt targets.** Every tappable thing is at least `t.size.minTarget`
-   (44) in both directions, by size or `hitSlop`.
-8. **Every tappable thing has a role and a label**; selected things expose
-   `accessibilityState={{ selected }}`; progress exposes
-   `accessibilityValue={{ min: 0, max: 100, now }}`; titles get
-   `accessibilityRole="header"`.
-9. **Shared components first:** `Cta` (buttons), `ScreenHeader` (pushed
-   screens), `LineRow` (a matn line), `BottomSheet`, `Press`, `Ring`.
-   Never copy one inline.
-10. **Section labels** are `footnote` semibold, sentence case,
-    `labelSecondary`, 8pt above the group. No uppercase tracked kickers.
-11. **Cards:** `surface`, `radius.lg`, `shadow.card` (no shadow in dark).
-12. **Haptics** (`app/src/theme/haptics.ts`): `select` when a value or tab
-    changes, `tap` when recording starts or stops, `success` when a session
-    finishes, `warn` when a slip is caught. Nothing else.
-13. **Reduce Motion:** `Press` fades instead of scaling. Entrance animations
-    check `useReducedMotion()` and skip.
+| Need | Use | Never |
+|---|---|---|
+| Navigation bar | The native stack header from `src/ui/stackOptions.ts`: large title on every tab root, inline title on pushed screens, teal back chevron, translucent bar. Set titles with `<Stack.Screen options={{ title }} />` inside the screen. | A hand-drawn header row |
+| Tab bar | `NativeTabs` in `app/(tabs)/_layout.tsx` (system Liquid Glass bar, SF Symbols) | A custom bar |
+| Scrolling page | `ScrollView` (or `FlatList`) with `contentInsetAdjustmentBehavior="automatic"` and `t.c.bg` background, so content runs under the translucent bars | Manual safe-area padding on tab/stack screens |
+| Groups of things | `ListSection` + `ListRow` from `src/ui` (inset grouped, Settings style, radius 26, hairline separators, 52pt rows, SF Symbol icon wells, chevron, value, accessory) | Free-floating cards with shadows |
+| A big one-off block (a hero, a ring) | A `View` styled exactly like a ListSection group: `t.c.surface`, `t.radius.lg`, `marginHorizontal: t.space.md`, padding `t.space.md`, **no shadow** | Gradients, shadows, borders |
+| Buttons | `Button` from `src/ui`: capsule (iOS 26). `filled` = the one main action per screen; `tinted` = secondary; `plain` = tertiary. Sizes `large` (50) and `medium` (44) | Any other button shape |
+| Icons | `Symbol` (SF Symbols via expo-symbols) | Ionicons, `MutoonIcons` |
+| Floating controls over content (recite, listen) | `GlassBar` (Liquid Glass, blur fallback) | Opaque bars |
+| Sheets | A route with `presentation: "formSheet"`, `sheetAllowedDetents`, `sheetGrabberVisible: true` | The old custom `BottomSheet` |
+| Numbers in a row | `StatRow` + `Stat` | Hand-made stat cards |
+| Progress | `Ring` (`src/components/ui/Ring.tsx`) with an `accessibilityLabel` | Other progress drawings |
+| Switches | RN `Switch` with `trackColor={{ true: t.c.accent }}` inside a `ListRow` accessory | Custom toggles |
+| Segmented choice | One shared `Segmented` (write it once in `src/ui/Segmented.tsx` if needed): `t.c.fill` track, radius full, selected item `t.c.surfaceRaised` (`t.c.fillStrong` in dark) | Per-screen copies |
 
-## Colour roles
+## Type and colour
 
-| Token | Light | Dark | Use |
+- UI text: the **system font** (SF Pro) through `t.type.*` (Apple's text
+  styles: largeTitle 34, title1 28, title2 22, title3 20, headline 17,
+  body 17, callout 16, subhead 15, footnote 13, caption 12, caption2 11).
+  Change weight only with `fontWeight: t.weight.*`. Never set `fontFamily`
+  for UI text; IBM Plex is gone from the UI.
+- Arabic matn text: `t.arabic.*` (Noto Naskh). Brand wordmark only:
+  `fonts.brand` (Gabarito), on onboarding.
+- Colours: `t.c.*` only (iOS system neutrals + teal tint). Text uses
+  `label` / `labelSecondary` / `accentText` / `dangerText` / `streakText`.
+  `icon` is never text. Teal = action and progress, red = a slip, amber =
+  the streak, blue/gold = a matn's subject. Nothing else is coloured.
+- Spacing `t.space.*` (4pt scale; screen side margin `t.space.md` = 16, as
+  inset-grouped lists use). Radii `t.radius.*`.
+- Dynamic Type on everywhere; `maxFontSizeMultiplier={scaleCap.control}`
+  only inside fixed shapes.
+- Every tappable thing 44pt+, has a role and label. Haptics from
+  `src/theme/haptics.ts` with their one meaning each.
+
+## Information architecture
+
+Tabs: **Today** (what to do now), **Library** (every matn), **Progress**.
+Settings is a sheet opened from a toolbar button (gear) on Today.
+
+| Route file | Path | Presented as | Title |
 |---|---|---|---|
-| bg | #F5F7FA | #0D1211 | screen |
-| surface | #FFFFFF | #171E1C | cards, rows |
-| surfaceRaised | #FFFFFF | #1F2826 | sheets, pop-overs |
-| label | #16211E | #ECF1EF | primary text (15.4:1 / 16.6:1) |
-| labelSecondary | #5E6B66 | #A3AEA9 | secondary text (5.19:1 / 7.41:1) |
-| icon | #8A9590 | #7F8A85 | icons, chevrons (3.1:1 / 4.74:1) |
-| accent | #0C8C7E | #23B3A2 | fills: primary button, current item |
-| onAccent | #FFFFFF | #04201C | text on accent (4.14:1 bold / 6.55:1) |
-| accentText | #0A7A6E | #4CC9B8 | teal text (4.87:1 / 8.36:1) |
-| danger / dangerText | #D94545 / #C23434 | #FF6B6B | slips |
-| streak / streakText | #E0912A / #9A6410 | #F0A447 | the flame and streak |
+| `app/(tabs)/today/index.tsx` | `/today` | tab root | "Today" (large) |
+| `app/(tabs)/today/review.tsx` | `/today/review` | push | "Review" |
+| `app/(tabs)/library/index.tsx` | `/library` | tab root, native search bar | "Library" (large) |
+| `app/(tabs)/library/[id]/index.tsx` | `/library/[id]` | push | English title (inline) |
+| `app/(tabs)/library/[id]/section.tsx` | `/library/[id]/section?sec=` | formSheet, detents [0.45, 1] | section title |
+| `app/(tabs)/library/[id]/start.tsx` | `/library/[id]/start?at=` | push | "Start from a line" |
+| `app/(tabs)/library/[id]/listen.tsx` | `/library/[id]/listen?start=&end=` | push | "Listen" |
+| `app/(tabs)/progress/index.tsx` | `/progress` | tab root | "Progress" (large) |
+| `app/settings/index.tsx` | `/settings` | modal sheet with Done | "Settings" |
+| `app/settings/listening-check.tsx` | `/settings/listening-check` | push in the sheet | "Check listening" |
+| `app/matn/[id]/recite.tsx` | `/matn/[id]/recite` | full-screen modal | none (own close button) |
+| `app/matn/[id]/results.tsx` | `/matn/[id]/results` | full-screen modal | none |
+| `app/onboarding.tsx` | `/onboarding` | full screen | none |
 
-Hue meanings: teal = the app's action and progress; red = a slip; amber =
-the streak; blue and gold = a matn's subject (Aqeedah, Hadith). Nothing else
-is coloured.
+Recite parameters are built by `reciteParams()` in `src/lib/recite/session.ts`;
+keep using it.

@@ -1,25 +1,11 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import type { SFSymbol } from "expo-symbols";
 import * as Speech from "expo-speech";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Alert,
-  AppState,
-  Linking,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Alert, AppState, Linking, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArabicText } from "../../../src/components/ArabicText";
-import {
-  ChevronLeftIcon,
-  CloudOfflineIcon,
-  VolumeIcon,
-} from "../../../src/components/MutoonIcons";
 import { ReciteMushafView } from "../../../src/components/ReciteMushafView";
 import { ReciteToolbar } from "../../../src/components/ReciteToolbar";
-import { Press } from "../../../src/components/ui/Press";
 import { flattenLines, getMatn } from "../../../src/lib/content/loader";
 import { toMatnListItem } from "../../../src/lib/content/matnMeta";
 import { getSettings } from "../../../src/lib/db/database";
@@ -36,14 +22,61 @@ import {
 import type { ReciteEngineState, Slip } from "../../../src/lib/recite/types";
 import { getReciteBuildFingerprint } from "../../../src/lib/reciteBuildStamp";
 import { reciteLog } from "../../../src/lib/reciteLog";
-import { haptic } from "../../../src/theme/haptics";
-import { makeStyles } from "../../../src/theme/theme";
 import { fonts } from "../../../src/theme/fonts";
+import { haptic } from "../../../src/theme/haptics";
+import { makeStyles, useTheme } from "../../../src/theme/theme";
+import { scaleCap } from "../../../src/theme/tokens";
+import { Button, GlassBar, Symbol } from "../../../src/ui";
+
+/** A one-line notice under the header: a capsule with a symbol and a footnote. */
+function Banner({
+  icon,
+  text,
+  tone,
+  onPress,
+  children,
+}: {
+  icon: SFSymbol;
+  text: string;
+  tone: "accent" | "streak";
+  onPress?: () => void;
+  children?: ReactNode;
+}) {
+  const t = useTheme();
+  const styles = useStyles();
+  const fg = tone === "accent" ? t.c.accentText : t.c.streakText;
+  const content = (
+    <>
+      <Symbol name={icon} size={15} color={fg} weight="semibold" />
+      <Text style={[styles.bannerText, { color: fg }]}>{text}</Text>
+      {children}
+    </>
+  );
+  const style = [styles.banner, { backgroundColor: tone === "accent" ? t.c.accentFill : t.c.streakFill }];
+  if (!onPress) {
+    return (
+      <View style={style} accessible>
+        {content}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [style, pressed && styles.pressed]}
+      accessibilityRole="button"
+      accessibilityLabel={text}
+    >
+      {content}
+    </Pressable>
+  );
+}
 
 const NO_SLIPS: Slip[] = [];
 
 export default function ReciteScreen() {
   const styles = useStyles();
+  const t = useTheme();
   const params = useLocalSearchParams<{
     id: string;
     start?: string;
@@ -327,69 +360,78 @@ export default function ReciteScreen() {
   const shownMistakes = markLive ? mistakes : NO_SLIPS;
   const openSlipLine = openSlip ? sessionLines[openSlip.lineIndex] : null;
 
+  // The toast and the slip pop-over sit just above the floating toolbar (72pt, 8pt above the safe area).
+  const overToolbar = insets.bottom + t.space.xs + 72 + t.space.sm;
+
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable style={styles.headerBtn} onPress={handleBack} hitSlop={8} accessibilityLabel="Back">
-          <ChevronLeftIcon />
-        </Pressable>
+        <GlassBar style={styles.closeGlass}>
+          <Pressable
+            style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
+            onPress={handleBack}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          >
+            <Symbol name="xmark" size={17} weight="semibold" color={t.c.label} />
+          </Pressable>
+        </GlassBar>
         <View style={styles.headerCenter}>
-          <Text style={styles.headerTitle} numberOfLines={1}>
+          <Text style={styles.headerTitle} numberOfLines={1} accessibilityRole="header">
             {plan.mode === "practice" ? "Practice slips" : matnItem.title}
           </Text>
           <Text style={styles.headerSub}>
             Line {currentLineNum} of {matnLineCount}
           </Text>
         </View>
-        <View style={styles.onDevicePill} accessibilityLabel="Listening runs on this phone">
-          <CloudOfflineIcon size={12} />
-          <Text style={styles.onDeviceText}>On this phone</Text>
+        <View style={styles.onDeviceChip} accessible accessibilityLabel="Listening runs on this phone">
+          <Symbol name="iphone" size={12} color={t.c.accentText} weight="semibold" />
+          <Text style={styles.onDeviceText} maxFontSizeMultiplier={scaleCap.control}>
+            On this phone
+          </Text>
         </View>
       </View>
 
-      <View style={styles.progressTrack}>
+      <View
+        style={styles.progressTrack}
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel="Session progress"
+        accessibilityValue={{ min: 0, max: 100, now: Math.round(progressPct) }}
+      >
         <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
       </View>
 
-      {micDenied ? (
-        <Pressable
-          onPress={() => void Linking.openSettings()}
-          style={styles.warnBanner}
-          accessibilityRole="button"
-        >
-          <Text style={styles.warnText}>
-            Microphone is off for Mutoon. Tap to turn it on in Settings.
-          </Text>
-        </Pressable>
-      ) : null}
-      {preparing ? (
-        <View style={styles.infoBanner}>
-          <Text style={styles.infoText}>Getting ready to listen…</Text>
-        </View>
-      ) : null}
-      {peekWord ? (
-        <View style={styles.peekBanner}>
-          <Text style={styles.peekLabel}>Hint: </Text>
-          <ArabicText inline size="body" style={styles.peekWord}>
-            {peekWord}
-          </ArabicText>
-        </View>
-      ) : null}
-      {state?.asrError ? <Text style={styles.asrError}>{state.asrError}</Text> : null}
-      {state?.stuckHint && listening ? (
-        <Pressable
-          onPress={() => void engine.current?.rewindAndRetry(2)}
-          style={styles.warnBanner}
-          accessibilityRole="button"
-        >
-          <Text style={styles.warnText}>Stuck? Tap to go back 2 lines and try again</Text>
-        </Pressable>
-      ) : null}
-      {state?.lowInput && listening ? (
-        <View style={styles.warnBanner}>
-          <Text style={styles.warnText}>Mic seems quiet — move closer or speak up</Text>
-        </View>
-      ) : null}
+      <View style={styles.banners}>
+        {micDenied ? (
+          <Banner
+            icon="mic.slash.fill"
+            tone="streak"
+            text="Microphone is off for Mutoon. Tap to turn it on in Settings."
+            onPress={() => void Linking.openSettings()}
+          />
+        ) : null}
+        {preparing ? <Banner icon="hourglass" tone="accent" text="Getting ready to listen…" /> : null}
+        {peekWord ? (
+          <Banner icon="lightbulb.fill" tone="accent" text="Hint:">
+            <Text style={styles.peekWord} maxFontSizeMultiplier={scaleCap.control}>
+              {peekWord}
+            </Text>
+          </Banner>
+        ) : null}
+        {state?.asrError ? <Text style={styles.asrError}>{state.asrError}</Text> : null}
+        {state?.stuckHint && listening ? (
+          <Banner
+            icon="arrow.uturn.backward"
+            tone="streak"
+            text="Stuck? Tap to go back 2 lines and try again"
+            onPress={() => void engine.current?.rewindAndRetry(2)}
+          />
+        ) : null}
+        {state?.lowInput && listening ? (
+          <Banner icon="speaker.wave.1" tone="streak" text="Mic seems quiet. Move closer or speak up." />
+        ) : null}
+      </View>
 
       <ReciteMushafView
         lines={sessionLines}
@@ -405,16 +447,18 @@ export default function ReciteScreen() {
       <View
         style={[
           styles.toastWrap,
-          { bottom: Math.max(insets.bottom, 14) + 96 },
+          { bottom: overToolbar },
           (toastWord == null || openSlip != null) && styles.toastHidden,
         ]}
         pointerEvents="none"
       >
         <View style={styles.toast}>
           <View style={styles.toastDot} />
-          <Text style={styles.toastLabel}>Slip caught</Text>
+          <Text style={styles.toastLabel} maxFontSizeMultiplier={scaleCap.control}>
+            Slip caught
+          </Text>
           {toastWord ? (
-            <Text style={styles.toastWord} maxFontSizeMultiplier={1.3}>
+            <Text style={styles.toastWord} maxFontSizeMultiplier={scaleCap.control}>
               {toastWord}
             </Text>
           ) : null}
@@ -423,14 +467,14 @@ export default function ReciteScreen() {
 
       {/* What was heard for a slipped word */}
       {openSlip && openSlipLine ? (
-        <View style={[styles.slipCard, { bottom: Math.max(insets.bottom, 14) + 96 }]}>
+        <View style={[styles.slipCard, { bottom: overToolbar }]}>
           <Text style={styles.slipKicker}>
-            LINE {openSlipLine.globalIndex + 1} · {openSlip.kind === "skipped" ? "SKIPPED WORD" : "WRONG WORD"}
+            Line {openSlipLine.globalIndex + 1} · {openSlip.kind === "skipped" ? "Skipped word" : "Wrong word"}
           </Text>
           <View style={styles.slipPair}>
             <View style={styles.slipCell}>
               <Text style={styles.slipCellLabel}>The matn says</Text>
-              <Text style={styles.slipWord} maxFontSizeMultiplier={1.3}>
+              <Text style={styles.slipWord} maxFontSizeMultiplier={scaleCap.control}>
                 {openSlip.expectedWord}
               </Text>
             </View>
@@ -441,24 +485,27 @@ export default function ReciteScreen() {
               {openSlip.kind === "skipped" || !openSlip.heard ? (
                 <Text style={styles.slipNothing}>Nothing</Text>
               ) : (
-                <Text style={[styles.slipWord, styles.slipWordBad]} maxFontSizeMultiplier={1.3}>
+                <Text style={[styles.slipWord, styles.slipWordBad]} maxFontSizeMultiplier={scaleCap.control}>
                   {openSlip.heard}
                 </Text>
               )}
             </View>
           </View>
           <View style={styles.slipActions}>
-            <Press onPress={() => void hearWord(openSlip.expectedWord)} scale={0.97} style={styles.slipActionFlex}>
-              <View style={[styles.slipBtn, styles.slipBtnGhost]}>
-                <VolumeIcon size={17} />
-                <Text style={styles.slipBtnGhostText}>Hear it</Text>
-              </View>
-            </Press>
-            <Press onPress={() => setOpenSlip(null)} scale={0.97} style={styles.slipActionFlex}>
-              <View style={styles.slipBtn}>
-                <Text style={styles.slipBtnText}>Got it</Text>
-              </View>
-            </Press>
+            <Button
+              variant="tinted"
+              size="medium"
+              icon="speaker.wave.2.fill"
+              title="Hear it"
+              onPress={() => void hearWord(openSlip.expectedWord)}
+              style={styles.slipActionFlex}
+            />
+            <Button
+              size="medium"
+              title="Got it"
+              onPress={() => setOpenSlip(null)}
+              style={styles.slipActionFlex}
+            />
           </View>
         </View>
       ) : null}
@@ -481,230 +528,125 @@ export default function ReciteScreen() {
   );
 }
 
-const useStyles = makeStyles(({ legacy: colors, tint, shadow }) => ({
-  root: { flex: 1, backgroundColor: colors.bg, direction: "ltr" },
+const useStyles = makeStyles((t) => ({
+  root: { flex: 1, backgroundColor: t.c.bg, direction: "ltr" },
+  pressed: { opacity: 0.6 },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 14,
-    paddingTop: 2,
-    paddingBottom: 8,
-    gap: 6,
+    paddingHorizontal: t.space.md,
+    paddingTop: t.space.xxs,
+    paddingBottom: t.space.xs,
+    gap: t.space.xs,
   },
-  headerBtn: {
-    width: 36,
-    height: 36,
+  closeGlass: { width: t.size.iconButton, height: t.size.iconButton },
+  closeBtn: {
+    width: t.size.iconButton,
+    height: t.size.iconButton,
     alignItems: "center",
     justifyContent: "center",
   },
-  onDevicePill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingVertical: 5,
-    paddingHorizontal: 9,
-    borderRadius: 12,
-    backgroundColor: tint(10),
-  },
-  onDeviceText: {
-    fontFamily: fonts.uiSemiBold,
-    fontSize: 11.5,
-    color: colors.accentText,
-  },
   headerCenter: { flex: 1, alignItems: "center", minWidth: 0 },
-  headerTitle: {
-    fontFamily: fonts.uiBold,
-    fontSize: 17,
-    color: colors.ink,
-    letterSpacing: -0.3,
-    textAlign: "center",
-  },
+  headerTitle: { ...t.type.headline, color: t.c.label, textAlign: "center" },
   headerSub: {
-    fontFamily: fonts.ui,
-    fontSize: 11.5,
-    color: colors.textMuted,
-    marginTop: 1,
+    ...t.type.footnote,
+    color: t.c.labelSecondary,
     textAlign: "center",
     fontVariant: ["tabular-nums"],
   },
+  onDeviceChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: t.space.xxs,
+    paddingVertical: t.space.xxs,
+    paddingHorizontal: t.space.xs,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.accentFill,
+  },
+  onDeviceText: { ...t.type.caption, fontWeight: t.weight.semibold, color: t.c.accentText },
   progressTrack: {
-    height: 3.5,
-    backgroundColor: tint(10),
-    marginHorizontal: 20,
-    borderRadius: 2,
+    height: 3,
+    backgroundColor: t.c.fill,
+    marginHorizontal: t.space.md,
+    borderRadius: t.radius.full,
+    overflow: "hidden",
   },
   progressFill: {
     height: "100%",
-    backgroundColor: colors.accent,
-    borderRadius: 2,
+    backgroundColor: t.c.accent,
+    borderRadius: t.radius.full,
   },
-  peekBanner: {
+  banners: { gap: t.space.xs, paddingTop: t.space.xs, paddingHorizontal: t.space.md },
+  banner: {
     flexDirection: "row",
-    justifyContent: "center",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 6,
+    justifyContent: "center",
+    gap: t.space.xs,
+    minHeight: t.size.minTarget,
+    paddingVertical: t.space.xs,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radius.full,
   },
-  peekLabel: {
-    fontFamily: fonts.ui,
-    fontSize: 13,
-    color: colors.warningText,
-  },
-  peekWord: {
-    color: colors.warningText,
-    fontSize: 17,
-  },
-  asrError: {
-    color: colors.errorText,
-    fontSize: 13,
-    textAlign: "center",
-    paddingHorizontal: 16,
-    paddingTop: 6,
-    fontFamily: fonts.ui,
-  },
-  warnBanner: {
-    marginHorizontal: 20,
-    marginTop: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: tint(12, colors.warning),
-  },
-  warnText: {
-    fontFamily: fonts.uiMedium,
-    fontSize: 12,
-    color: colors.warningText,
-    textAlign: "center",
-  },
-  infoBanner: {
-    marginHorizontal: 20,
-    marginTop: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: tint(10),
-  },
-  infoText: {
-    fontFamily: fonts.uiMedium,
-    fontSize: 12,
-    color: colors.accentDim,
-    textAlign: "center",
-  },
+  bannerText: { ...t.type.footnote, fontWeight: t.weight.semibold, flexShrink: 1, textAlign: "center" },
+  peekWord: { ...t.arabic.inline, fontSize: 17, color: t.c.accentText, writingDirection: "rtl" },
+  asrError: { ...t.type.footnote, color: t.c.dangerText, textAlign: "center" },
   mushaf: { flex: 1 },
   toastWrap: {
     position: "absolute",
-    left: 20,
-    right: 20,
+    left: t.space.md,
+    right: t.space.md,
     alignItems: "center",
   },
-  toastHidden: {
-    opacity: 0,
-  },
+  toastHidden: { opacity: 0 },
   toast: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 9,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-    backgroundColor: colors.inverse,
-    shadowColor: colors.shadow,
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.3,
-    shadowRadius: 16,
-    elevation: 8,
+    gap: t.space.xs,
+    paddingVertical: t.space.xs,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.surfaceRaised,
+    borderWidth: 0.5,
+    borderColor: t.c.separator,
   },
-  toastDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: colors.error,
-  },
-  toastLabel: {
-    fontFamily: fonts.uiSemiBold,
-    fontSize: 13,
-    color: colors.onInverse,
-  },
+  toastDot: { width: 7, height: 7, borderRadius: t.radius.full, backgroundColor: t.c.danger },
+  toastLabel: { ...t.type.footnote, fontWeight: t.weight.semibold, color: t.c.label },
   toastWord: {
     fontFamily: fonts.arabic,
     fontSize: 15,
-    color: colors.onInverseDanger,
+    color: t.c.dangerText,
     includeFontPadding: false,
   },
   slipCard: {
     position: "absolute",
-    left: 20,
-    right: 20,
-    padding: 16,
-    borderRadius: 20,
-    backgroundColor: colors.card,
-    ...shadow.float,
+    left: t.space.md,
+    right: t.space.md,
+    padding: t.space.md,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surfaceRaised,
+    borderWidth: 0.5,
+    borderColor: t.c.separator,
   },
-  slipKicker: {
-    fontFamily: fonts.uiBold,
-    fontSize: 11,
-    letterSpacing: 1.1,
-    color: colors.textMuted,
-  },
-  slipPair: {
-    flexDirection: "row",
-    gap: 10,
-    marginTop: 8,
-  },
+  slipKicker: { ...t.type.footnote, fontWeight: t.weight.semibold, color: t.c.labelSecondary },
+  slipPair: { flexDirection: "row", gap: t.space.xs, marginTop: t.space.xs },
   slipCell: {
     flex: 1,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 13,
-    backgroundColor: colors.bg,
+    paddingVertical: t.space.xs,
+    paddingHorizontal: t.space.sm,
+    borderRadius: t.radius.md,
+    backgroundColor: t.c.fill,
     alignItems: "center",
   },
-  slipCellLabel: {
-    fontFamily: fonts.uiSemiBold,
-    fontSize: 11.5,
-    color: colors.textMuted,
-  },
+  slipCellLabel: { ...t.type.caption, fontWeight: t.weight.semibold, color: t.c.labelSecondary },
   slipWord: {
-    fontFamily: fonts.arabic,
-    fontSize: 22,
+    ...t.arabic.verse,
     lineHeight: 38,
-    color: colors.accentText,
+    color: t.c.accentText,
     includeFontPadding: false,
     writingDirection: "rtl",
   },
-  slipWordBad: { color: colors.error },
-  slipNothing: {
-    fontFamily: fonts.uiSemiBold,
-    fontSize: 14,
-    lineHeight: 38,
-    color: colors.errorText,
-  },
-  slipActions: {
-    flexDirection: "row",
-    gap: 8,
-    marginTop: 10,
-  },
+  slipWordBad: { color: t.c.dangerText },
+  slipNothing: { ...t.type.subhead, fontWeight: t.weight.semibold, lineHeight: 38, color: t.c.dangerText },
+  slipActions: { flexDirection: "row", gap: t.space.xs, marginTop: t.space.sm },
   slipActionFlex: { flex: 1 },
-  slipBtn: {
-    height: 46,
-    borderRadius: 15,
-    backgroundColor: colors.accent,
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
-    gap: 7,
-  },
-  slipBtnGhost: {
-    backgroundColor: colors.bg,
-  },
-  slipBtnText: {
-    fontFamily: fonts.uiBold,
-    fontSize: 14.5,
-    color: colors.onAccent,
-  },
-  slipBtnGhostText: {
-    fontFamily: fonts.uiBold,
-    fontSize: 14.5,
-    color: colors.ink,
-  },
 }));

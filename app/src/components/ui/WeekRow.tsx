@@ -1,8 +1,7 @@
 import { Text, View } from "react-native";
-import { fonts } from "../../theme/fonts";
 import { makeStyles, useTheme } from "../../theme/theme";
 import { scaleCap } from "../../theme/tokens";
-import { CheckIcon } from "../MutoonIcons";
+import { Symbol } from "../../ui/Symbol";
 
 interface WeekRowProps {
   /** Sessions per day for the last 7 days, oldest first; the last entry is today. */
@@ -66,7 +65,9 @@ export function WeekRow({ week, dotSize = 28 }: WeekRowProps) {
             ]}
           >
             {d.done ? (
-              <CheckIcon
+              <Symbol
+                name="checkmark"
+                weight="bold"
                 size={checkSize}
                 color={d.isToday ? t.c.onAccent : t.c.accentText}
               />
@@ -109,7 +110,7 @@ const useStyles = makeStyles((t) => ({
   },
   label: {
     ...t.type.caption2,
-    fontFamily: fonts.uiSemiBold,
+    fontWeight: t.weight.semibold,
     color: t.c.labelSecondary,
   },
   labelToday: {

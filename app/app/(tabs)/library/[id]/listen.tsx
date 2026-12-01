@@ -1,54 +1,32 @@
-import { BlurView } from "expo-blur";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import * as Speech from "expo-speech";
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  MicIcon,
-  PauseIcon,
-  PlayIcon,
-  RepeatIcon,
-} from "../../../src/components/MutoonIcons";
-import { ArabicText } from "../../../src/components/ArabicText";
-import { LineBadge } from "../../../src/components/ui/LineRow";
-import { Press } from "../../../src/components/ui/Press";
-import { ScreenHeader } from "../../../src/components/ui/ScreenHeader";
-import { getMatn } from "../../../src/lib/content/loader";
-import { planFromParams, reciteParams } from "../../../src/lib/recite/session";
-import { fonts } from "../../../src/theme/fonts";
-import { makeStyles, useTheme } from "../../../src/theme/theme";
-import { scaleCap } from "../../../src/theme/tokens";
+import { getMatn } from "../../../../src/lib/content/loader";
+import { planFromParams, reciteParams } from "../../../../src/lib/recite/session";
+import { haptic } from "../../../../src/theme/haptics";
+import { makeStyles, useTheme } from "../../../../src/theme/theme";
+import { scaleCap } from "../../../../src/theme/tokens";
+import { GlassBar, ListSection, Symbol } from "../../../../src/ui";
+import { detailOptions } from "../../../../src/ui/stackOptions";
+import { VerseRow } from "../../../../src/ui";
 
-const CAPSULE_HEIGHT = 72;
+const BAR_HEIGHT = 64;
 
+/** Hear a run of lines spoken one at a time, each repeated as often as wanted. */
 export default function ListenScreen() {
-  const { id, start, end } = useLocalSearchParams<{
-    id: string;
-    start?: string;
-    end?: string;
-  }>();
+  const { id, start, end } = useLocalSearchParams<{ id: string; start?: string; end?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
   const { width, fontScale } = useWindowDimensions();
   const t = useTheme();
   const s = useStyles();
   const matn = getMatn(id);
   // Same clamping as Recite, so "Recite" from here covers exactly these lines.
-  const lines = useMemo(
-    () => planFromParams(matn, { id, start, end }).lines,
-    [matn, id, start, end]
-  );
+  const lines = useMemo(() => planFromParams(matn, { id, start, end }).lines, [matn, id, start, end]);
   const first = lines[0];
   const last = lines[lines.length - 1];
   const empty = lines.length === 0;
@@ -64,22 +42,18 @@ export default function ListenScreen() {
   const live = useRef({ index: 0, count: 0, repeat: 1, playing: false, run: 0 });
 
   const scrollRef = useRef<ScrollView>(null);
-  const lineOffsets = useRef<number[]>([]);
+  const contentRef = useRef<View>(null);
+  const rowRefs = useRef<Array<View | null>>([]);
 
+  // Keep the line being spoken in view, a little below the navigation bar.
   useEffect(() => {
-    const y = lineOffsets.current[index];
-    if (y != null) {
-      scrollRef.current?.scrollTo({ y: Math.max(0, y - 150), animated: true });
-    }
-  }, [index]);
-
-  useEffect(() => {
-    const state = live.current;
-    return () => {
-      state.run += 1;
-      Speech.stop();
-    };
-  }, []);
+    const row = rowRefs.current[index];
+    const content = contentRef.current;
+    if (!row || !content) return;
+    row.measureLayout(content, (_x, y) => {
+      scrollRef.current?.scrollTo({ y: Math.max(-headerHeight, y - headerHeight - 120), animated: true });
+    });
+  }, [index, headerHeight]);
 
   const halt = () => {
     live.current.run += 1;
@@ -90,6 +64,19 @@ export default function ListenScreen() {
     live.current.playing = value;
     setPlaying(value);
   };
+
+  // Stop speaking as soon as the screen loses focus (back, or Recite opening).
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        live.current.run += 1;
+        live.current.playing = false;
+        Speech.stop();
+        setPlaying(false);
+      },
+      [],
+    ),
+  );
 
   const select = (i: number) => {
     live.current.index = i;
@@ -141,6 +128,7 @@ export default function ListenScreen() {
       return;
     }
     if (empty) return;
+    haptic.tap();
     setPlayingBoth(true);
     speak(live.current.index);
   };
@@ -149,275 +137,165 @@ export default function ListenScreen() {
     const state = live.current;
     state.repeat = state.repeat === 1 ? 3 : state.repeat === 3 ? 5 : 1;
     setRepeat(state.repeat);
+    haptic.select();
   };
 
   const recite = () => {
     if (!first || !last) return;
     halt();
     setPlayingBoth(false);
-    router.replace({
+    haptic.tap();
+    // Leave Listen, so closing Recite returns to the page underneath.
+    router.back();
+    router.push({
       pathname: "/matn/[id]/recite",
-      params: reciteParams(id, first.globalIndex, last.globalIndex),
+      params: { ...reciteParams(id, first.globalIndex, last.globalIndex) },
     });
   };
 
-  // The screen stays mounted while it slides away, so stop before leaving.
-  const goBack = () => {
-    halt();
-    setPlayingBoth(false);
-    router.back();
-  };
-
-  const capsuleBottom = Math.max(insets.bottom, t.space.sm) + t.space.xs;
-  // Five 44pt controls do not fit a 375pt phone at the full gap.
-  const gap = width < 390 ? t.space.xs : t.space.sm;
+  const barBottom = insets.bottom + 8;
   // The Recite label fits at the default text size from 345pt; larger text needs a wide phone.
   const showReciteLabel = fontScale <= 1 ? width >= 345 : width >= 430;
   const repeating = repeat > 1;
+  const header =
+    first && last
+      ? // A leading left-to-right mark keeps the Arabic title first.
+        `‎${first.sectionTitle} · lines ${first.globalIndex + 1}–${last.globalIndex + 1}`
+      : undefined;
 
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      <ScreenHeader
-        title="Listen"
-        onBack={goBack}
-        subtitle={
-          first && last ? (
-            <>
-              {/* A leading left-to-right mark keeps the Arabic title first. */}
-              {"‎"}
-              <Text style={s.subtitleAr}>{first.sectionTitle}</Text>
-              {` · lines ${first.globalIndex + 1}–${last.globalIndex + 1}`}
-            </>
-          ) : undefined
-        }
-      />
-
+    <>
+      <Stack.Screen options={detailOptions("Listen")} />
       <ScrollView
         ref={scrollRef}
-        style={s.scroll}
-        contentContainerStyle={{
-          paddingTop: t.space.xs,
-          paddingBottom: capsuleBottom + CAPSULE_HEIGHT + t.space.xl,
-        }}
-        showsVerticalScrollIndicator={false}
+        style={s.root}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={{ paddingBottom: BAR_HEIGHT + 8 + t.space.xl }}
       >
-        {lines.map((ref, i) => {
-          const active = i === index;
-          const lineNum = ref.globalIndex + 1;
-          return (
-            <Pressable
-              key={ref.line.id}
-              style={[s.line, active && s.lineActive]}
-              onPress={() => jump(i)}
-              onLayout={(e) => {
-                lineOffsets.current[i] = e.nativeEvent.layout.y;
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={`Line ${lineNum}, ${ref.line.text_ar}`}
-              accessibilityState={{ selected: active }}
-            >
-              <LineBadge number={lineNum} />
-              <ArabicText
-                size="line"
-                style={[s.lineText, active && s.lineTextActive]}
-              >
-                {ref.line.text_ar}
-              </ArabicText>
-            </Pressable>
-          );
-        })}
+        <View ref={contentRef} collapsable={false}>
+          <ListSection header={header}>
+            {lines.map((ref, i) => (
+              <VerseRow
+                key={ref.line.id}
+                ref={(el) => {
+                  rowRefs.current[i] = el;
+                }}
+                number={ref.globalIndex + 1}
+                text={ref.line.text_ar}
+                active={i === index}
+                onPress={() => jump(i)}
+              />
+            ))}
+          </ListSection>
+        </View>
       </ScrollView>
 
-      <View style={[s.capsule, { bottom: capsuleBottom }]}>
-        {Platform.OS === "ios" ? (
-          <BlurView intensity={40} tint={t.c.blurTint} style={StyleSheet.absoluteFill} />
-        ) : null}
-        <View style={[s.capsuleRow, { gap }]}>
-          <Pressable
-            style={[s.chip, repeating && s.chipOn]}
-            onPress={cycleRepeat}
-            accessibilityRole="button"
-            accessibilityLabel="Repeat each line"
-            accessibilityValue={{ text: String(repeat) }}
-          >
-            <RepeatIcon
-              size={15}
-              color={repeating ? t.c.accentText : t.c.labelSecondary}
-            />
-            <Text
-              style={[s.chipText, repeating && s.chipTextOn]}
-              maxFontSizeMultiplier={scaleCap.control}
-            >
-              ×{repeat}
+      <GlassBar style={[s.bar, { bottom: barBottom }]}>
+        <Pressable
+          style={({ pressed }) => [s.chip, repeating && s.chipOn, pressed && s.pressed]}
+          onPress={cycleRepeat}
+          accessibilityRole="button"
+          accessibilityLabel="Repeat each line"
+          accessibilityValue={{ text: `${repeat} times` }}
+        >
+          <Symbol name="repeat" size={17} weight="semibold" color={repeating ? t.c.accentText : t.c.label} />
+          <Text style={[s.chipText, repeating && s.chipTextOn]} maxFontSizeMultiplier={scaleCap.control}>
+            ×{repeat}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={({ pressed }) => [s.icon, pressed && s.pressed]}
+          onPress={() => jump(live.current.index - 1)}
+          disabled={empty}
+          accessibilityRole="button"
+          accessibilityLabel="Previous line"
+        >
+          <Symbol name="backward.fill" size={20} color={t.c.label} />
+        </Pressable>
+
+        <Pressable
+          style={({ pressed }) => [s.play, pressed && s.playPressed]}
+          onPress={togglePlay}
+          disabled={empty}
+          accessibilityRole="button"
+          accessibilityLabel={playing ? "Pause" : "Play"}
+        >
+          <Symbol name={playing ? "pause.fill" : "play.fill"} size={24} color={t.c.onAccent} />
+        </Pressable>
+
+        <Pressable
+          style={({ pressed }) => [s.icon, pressed && s.pressed]}
+          onPress={() => jump(live.current.index + 1)}
+          disabled={empty}
+          accessibilityRole="button"
+          accessibilityLabel="Next line"
+        >
+          <Symbol name="forward.fill" size={20} color={t.c.label} />
+        </Pressable>
+
+        <Pressable
+          style={({ pressed }) => [s.chip, pressed && s.pressed]}
+          onPress={recite}
+          disabled={empty}
+          accessibilityRole="button"
+          accessibilityLabel="Recite these lines"
+        >
+          <Symbol name="mic.fill" size={17} weight="semibold" color={t.c.accentText} />
+          {showReciteLabel ? (
+            <Text style={[s.chipText, s.chipTextOn]} maxFontSizeMultiplier={scaleCap.control}>
+              Recite
             </Text>
-          </Pressable>
-
-          <Pressable
-            style={s.sideBtn}
-            onPress={() => jump(live.current.index - 1)}
-            disabled={empty}
-            accessibilityRole="button"
-            accessibilityLabel="Previous line"
-          >
-            <View style={s.sideRing}>
-              <ChevronLeftIcon size={t.size.iconSm} color={t.c.label} />
-            </View>
-          </Pressable>
-
-          <Press
-            onPress={togglePlay}
-            scale={0.9}
-            disabled={empty}
-            accessibilityLabel={playing ? "Pause" : "Play"}
-          >
-            <View style={s.playBtn}>
-              {playing ? (
-                <PauseIcon size={t.size.icon} color={t.c.onAccent} />
-              ) : (
-                <PlayIcon size={t.size.icon} color={t.c.onAccent} />
-              )}
-            </View>
-          </Press>
-
-          <Pressable
-            style={s.sideBtn}
-            onPress={() => jump(live.current.index + 1)}
-            disabled={empty}
-            accessibilityRole="button"
-            accessibilityLabel="Next line"
-          >
-            <View style={s.sideRing}>
-              <ChevronRightIcon size={t.size.iconSm} color={t.c.label} />
-            </View>
-          </Pressable>
-
-          <Pressable
-            style={s.chip}
-            onPress={recite}
-            disabled={empty}
-            accessibilityRole="button"
-            accessibilityLabel="Recite these lines"
-          >
-            <MicIcon size={15} color={t.c.labelSecondary} />
-            {showReciteLabel ? (
-              <Text style={s.chipText} maxFontSizeMultiplier={scaleCap.control}>
-                Recite
-              </Text>
-            ) : null}
-          </Pressable>
-        </View>
-      </View>
-    </View>
+          ) : null}
+        </Pressable>
+      </GlassBar>
+    </>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  root: {
-    flex: 1,
-    direction: "ltr",
-    backgroundColor: t.c.bg,
-  },
-  // Nested in the header's subtitle line, so only the face and size change.
-  subtitleAr: {
-    fontFamily: t.arabic.inline.fontFamily,
-    fontSize: t.arabic.inline.fontSize,
-  },
-  scroll: { flex: 1 },
-  line: {
-    flexDirection: "row-reverse",
-    direction: "ltr",
-    alignItems: "center",
-    gap: t.space.sm,
-    minHeight: t.size.minTarget,
-    marginHorizontal: t.space.md,
-    marginVertical: t.space.xxs,
-    paddingVertical: t.space.sm,
-    paddingHorizontal: t.space.md,
-    borderRadius: t.radius.md,
-    // Always there, so a row does not shift when it becomes the current one.
-    borderWidth: 1.5,
-    borderColor: "transparent",
-  },
-  lineActive: {
-    backgroundColor: t.c.accentFill,
-    borderColor: t.c.accentFillStrong,
-    ...t.shadow.card,
-  },
-  lineText: {
-    flex: 1,
-    minWidth: 0,
-    textAlign: "right",
-  },
-  lineTextActive: {
-    color: t.c.accentText,
-  },
-  capsule: {
+  root: { flex: 1, backgroundColor: t.c.bg },
+  bar: {
     position: "absolute",
     left: t.space.md,
     right: t.space.md,
-    height: CAPSULE_HEIGHT,
-    borderRadius: t.radius.full,
-    backgroundColor: t.c.bar,
-    borderWidth: 1,
-    borderColor: t.c.barBorder,
-    overflow: Platform.OS === "ios" ? "hidden" : "visible",
-    ...t.shadow.float,
-  },
-  capsuleRow: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: t.space.xs,
+    height: BAR_HEIGHT,
+    justifyContent: "space-between",
+    paddingHorizontal: t.space.xxs,
   },
   chip: {
+    minWidth: t.size.minTarget,
     minHeight: t.size.minTarget,
     paddingHorizontal: t.space.sm,
-    borderRadius: t.radius.sm,
+    borderRadius: t.radius.full,
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: t.space.xxs,
-    backgroundColor: t.c.fill,
   },
-  chipOn: {
-    backgroundColor: t.c.accentFill,
-  },
+  chipOn: { backgroundColor: t.c.accentFill },
   chipText: {
-    ...t.type.footnote,
-    fontFamily: fonts.uiBold,
-    color: t.c.labelSecondary,
+    ...t.type.subhead,
+    fontWeight: t.weight.semibold,
+    color: t.c.label,
     fontVariant: ["tabular-nums"],
   },
-  chipTextOn: {
-    color: t.c.accentText,
-  },
-  // A 44pt target around the visible ring.
-  sideBtn: {
+  chipTextOn: { color: t.c.accentText },
+  icon: {
     width: t.size.minTarget,
     height: t.size.minTarget,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sideRing: {
-    width: 36,
-    height: 36,
     borderRadius: t.radius.full,
-    borderWidth: 1.5,
-    borderColor: t.c.separator,
     alignItems: "center",
     justifyContent: "center",
   },
-  playBtn: {
-    width: 54,
-    height: 54,
+  pressed: { backgroundColor: t.c.fill },
+  play: {
+    width: 56,
+    height: 56,
     borderRadius: t.radius.full,
     backgroundColor: t.c.accent,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: t.c.accent,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35 * t.c.shadowOpacity,
-    shadowRadius: 9,
-    elevation: t.c.shadowOpacity ? 5 : 0,
   },
+  playPressed: { opacity: 0.7 },
 }));

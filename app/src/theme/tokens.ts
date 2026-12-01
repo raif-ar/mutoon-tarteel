@@ -8,47 +8,51 @@
 import { Platform, type TextStyle } from "react-native";
 import { fonts } from "./fonts";
 
-/** Primitives. Only the semantic sets below may reference these. */
+/**
+ * Primitives. Neutrals follow Apple's iOS system palette (grouped
+ * backgrounds, labels, fills, separators) so the app sits in iOS like a
+ * first-party app; teal is the app's tint. Only the semantic sets below may
+ * reference these.
+ */
 export const palette = {
-  teal600: "#0C8C7E", // brand fill; white bold labels on it: 4.14:1 (HIG: bold text needs 3:1)
-  teal700: "#0A7A6E", // teal as text on the light background: 4.87:1
-  teal400: "#23B3A2", // dark-mode fill, under dark text: 6.55:1
-  teal300: "#4CC9B8", // dark-mode teal as text: 8.36:1
+  teal600: "#0B7F72", // tint and filled buttons; white text on it 4.89:1
+  teal700: "#0A7A6E", // teal as text: 4.68:1 on the grouped background
+  teal400: "#23B3A2", // dark-mode tint, under dark text 6.55:1
+  teal300: "#4CC9B8", // dark-mode teal as text: 8.39:1
   teal950: "#04201C",
-  ink900: "#16211E",
-  grey600: "#5E6B66", // secondary text on the light background: 5.19:1
-  grey500: "#8A9590", // icons and chevrons (non-text): 3.1:1 on white
-  grey050: "#F5F7FA",
+  black: "#000000",
   white: "#FFFFFF",
-  night950: "#0D1211",
-  night900: "#171E1C",
-  night850: "#1F2826",
-  mist100: "#ECF1EF",
-  mist400: "#A3AEA9", // dark secondary text: 7.41:1 on a card
-  mist600: "#7F8A85", // dark icons: 4.74:1 on a card
+  gray6: "#F2F2F7", // systemGroupedBackground
+  gray600: "#6C6C70", // secondary text: 4.69:1 on gray6
+  gray500: "#8E8E93", // systemGray: icons only (3.26:1 on white)
+  gray300: "#AEAEB2", // dark secondary text: 7.69:1 on a dark card
+  dark1: "#1C1C1E", // secondarySystemGroupedBackground (dark)
+  dark2: "#2C2C2E", // tertiary (dark)
   red500: "#D94545",
-  red600: "#C23434", // red as text: 5.1:1
+  red600: "#C23434", // red as text: 5.48:1
   red300: "#FF6B6B",
-  amber500: "#E0912A", // flame fill only
+  amber500: "#E0912A",
   amber700: "#9A6410", // amber as text: 4.99:1
   amber300: "#F0A447",
+  blue500: "#3B6FD4",
   blue600: "#2F5FC4",
   blue300: "#6E9BF0",
+  gold500: "#C4861A",
   gold700: "#8F6212",
   gold300: "#E0B25C",
 } as const;
 
 export interface ColorTokens {
-  /** Screen background. */
+  /** Screen background (grouped). */
   bg: string;
-  /** Cards, rows, sheets' contents. */
+  /** Rows, cards and sections on the background. */
   surface: string;
-  /** Sheets and pop-overs that float above a card. */
+  /** Sheets and pop-overs, and controls inside a card. */
   surfaceRaised: string;
-  /** Neutral tinted fill: chips, inactive pills, tracks. */
+  /** Neutral fill: chips, tracks, segmented controls, icon wells. */
   fill: string;
   fillStrong: string;
-  /** Hairline between rows; outline of quiet controls. */
+  /** Hairline between rows. */
   separator: string;
   label: string;
   labelSecondary: string;
@@ -58,7 +62,7 @@ export interface ColorTokens {
   /** Text and glyphs that sit on an accent fill. */
   onAccent: string;
   accentText: string;
-  /** Accent wash behind selected or current items. */
+  /** Accent wash behind selected or current items, and tinted buttons. */
   accentFill: string;
   accentFillStrong: string;
   danger: string;
@@ -68,12 +72,11 @@ export interface ColorTokens {
   streakText: string;
   streakFill: string;
   scrim: string;
-  /** Floating bars (tab bar, recite toolbar) over content. */
+  /** Fallback bar fill where Liquid Glass is not available. */
   bar: string;
   barBorder: string;
   category: { tajweed: string; aqeedah: string; hadith: string };
   categoryText: { tajweed: string; aqeedah: string; hadith: string };
-  /** Shadow colour; cards drop their shadow in dark mode. */
   shadow: string;
   shadowOpacity: number;
   statusBar: "dark-content" | "light-content";
@@ -86,64 +89,64 @@ const a = (hex: string, pct: number) =>
     .padStart(2, "0")}`;
 
 export const light: ColorTokens = {
-  bg: palette.grey050,
+  bg: palette.gray6,
   surface: palette.white,
   surfaceRaised: palette.white,
-  fill: a(palette.ink900, 5),
-  fillStrong: a(palette.ink900, 10),
-  separator: a(palette.ink900, 8),
-  label: palette.ink900,
-  labelSecondary: palette.grey600,
-  icon: palette.grey500,
+  fill: "rgba(120,120,128,0.12)",
+  fillStrong: "rgba(120,120,128,0.20)",
+  separator: "rgba(60,60,67,0.22)",
+  label: palette.black,
+  labelSecondary: palette.gray600,
+  icon: palette.gray500,
   accent: palette.teal600,
   onAccent: palette.white,
   accentText: palette.teal700,
-  accentFill: a(palette.teal600, 10),
-  accentFillStrong: a(palette.teal600, 18),
+  accentFill: a(palette.teal600, 12),
+  accentFillStrong: a(palette.teal600, 20),
   danger: palette.red500,
   dangerText: palette.red600,
-  dangerFill: a(palette.red500, 10),
+  dangerFill: a(palette.red500, 12),
   streak: palette.amber500,
   streakText: palette.amber700,
-  streakFill: a(palette.amber500, 14),
-  scrim: "rgba(13,18,17,0.32)",
-  bar: "rgba(255,255,255,0.86)",
-  barBorder: "rgba(255,255,255,0.7)",
-  category: { tajweed: palette.teal600, aqeedah: "#3B6FD4", hadith: "#C4861A" },
+  streakFill: a(palette.amber500, 16),
+  scrim: "rgba(0,0,0,0.3)",
+  bar: "rgba(249,249,249,0.94)",
+  barBorder: "rgba(0,0,0,0.08)",
+  category: { tajweed: palette.teal600, aqeedah: palette.blue500, hadith: palette.gold500 },
   categoryText: { tajweed: palette.teal700, aqeedah: palette.blue600, hadith: palette.gold700 },
-  shadow: "#141E1A",
-  shadowOpacity: 1,
+  shadow: palette.black,
+  shadowOpacity: 0,
   statusBar: "dark-content",
   blurTint: "light",
 };
 
 export const dark: ColorTokens = {
-  bg: palette.night950,
-  surface: palette.night900,
-  surfaceRaised: palette.night850,
-  fill: "rgba(255,255,255,0.07)",
-  fillStrong: "rgba(255,255,255,0.13)",
-  separator: "rgba(255,255,255,0.09)",
-  label: palette.mist100,
-  labelSecondary: palette.mist400,
-  icon: palette.mist600,
+  bg: palette.black,
+  surface: palette.dark1,
+  surfaceRaised: palette.dark2,
+  fill: "rgba(120,120,128,0.24)",
+  fillStrong: "rgba(120,120,128,0.36)",
+  separator: "rgba(84,84,88,0.6)",
+  label: palette.white,
+  labelSecondary: palette.gray300,
+  icon: palette.gray500,
   accent: palette.teal400,
   onAccent: palette.teal950,
   accentText: palette.teal300,
-  accentFill: a(palette.teal400, 14),
-  accentFillStrong: a(palette.teal400, 24),
+  accentFill: a(palette.teal400, 18),
+  accentFillStrong: a(palette.teal400, 28),
   danger: palette.red300,
   dangerText: palette.red300,
-  dangerFill: a(palette.red300, 14),
+  dangerFill: a(palette.red300, 18),
   streak: palette.amber300,
   streakText: palette.amber300,
-  streakFill: a(palette.amber300, 16),
+  streakFill: a(palette.amber300, 18),
   scrim: "rgba(0,0,0,0.55)",
-  bar: "rgba(31,40,38,0.82)",
-  barBorder: "rgba(255,255,255,0.08)",
+  bar: "rgba(30,30,30,0.9)",
+  barBorder: "rgba(255,255,255,0.1)",
   category: { tajweed: palette.teal400, aqeedah: palette.blue300, hadith: palette.gold300 },
   categoryText: { tajweed: palette.teal300, aqeedah: palette.blue300, hadith: palette.gold300 },
-  shadow: "#000000",
+  shadow: palette.black,
   shadowOpacity: 0,
   statusBar: "light-content",
   blurTint: "dark",
@@ -155,37 +158,51 @@ export function alpha(hex: string, pct: number): string {
 }
 
 /**
- * Type ramp: Apple's iOS text styles at the default (Large) size, set in
- * IBM Plex Sans Arabic. Only these sizes appear in the app.
+ * Type ramp: Apple's iOS text styles at the default (Large) size, in the
+ * system font (SF Pro), so the app reads like iOS and scales with Dynamic
+ * Type. Weight changes go through `weight`, never another family.
  */
 const t = (
-  fontFamily: string,
   fontSize: number,
   lineHeight: number,
+  fontWeight: TextStyle["fontWeight"] = "400",
   letterSpacing = 0,
-): TextStyle => ({ fontFamily, fontSize, lineHeight, letterSpacing });
+): TextStyle => ({ fontSize, lineHeight, fontWeight, letterSpacing });
+
+export const weight = {
+  regular: "400",
+  medium: "500",
+  semibold: "600",
+  bold: "700",
+} as const satisfies Record<string, TextStyle["fontWeight"]>;
 
 export const type = {
-  largeTitle: t(fonts.uiBold, 34, 41, -0.6),
-  title1: t(fonts.uiBold, 28, 34, -0.5),
-  title2: t(fonts.uiBold, 22, 28, -0.3),
-  title3: t(fonts.uiSemiBold, 20, 25, -0.2),
-  headline: t(fonts.uiSemiBold, 17, 22, -0.2),
-  body: t(fonts.ui, 17, 24),
-  callout: t(fonts.uiSemiBold, 16, 21),
-  subhead: t(fonts.ui, 15, 20),
-  footnote: t(fonts.ui, 13, 18),
-  caption: t(fonts.uiMedium, 12, 16),
-  caption2: t(fonts.uiSemiBold, 11, 13),
+  largeTitle: t(34, 41, "700", 0.4),
+  title1: t(28, 34, "700", 0.38),
+  title2: t(22, 28, "700", -0.26),
+  title3: t(20, 25, "600", -0.45),
+  headline: t(17, 22, "600", -0.43),
+  body: t(17, 22, "400", -0.43),
+  callout: t(16, 21, "400", -0.31),
+  subhead: t(15, 20, "400", -0.23),
+  footnote: t(13, 18, "400", -0.08),
+  caption: t(12, 16, "400", 0),
+  caption2: t(11, 13, "400", 0.06),
 } as const;
 
 /** Arabic matn text (Noto Naskh). Line heights leave room for harakat. */
+const ar = (fontFamily: string, fontSize: number, lineHeight: number): TextStyle => ({
+  fontFamily,
+  fontSize,
+  lineHeight,
+});
+
 export const arabic = {
-  display: t(fonts.arabicBold, 30, 50),
-  verse: t(fonts.arabic, 23, 40),
-  line: t(fonts.arabic, 19, 34),
-  row: t(fonts.arabicBold, 17, 29),
-  inline: t(fonts.arabic, 15, 24),
+  display: ar(fonts.arabicBold, 30, 50),
+  verse: ar(fonts.arabic, 23, 40),
+  line: ar(fonts.arabic, 19, 34),
+  row: ar(fonts.arabicBold, 17, 29),
+  inline: ar(fonts.arabic, 15, 24),
 } as const;
 
 /** 4-point spacing scale. `gutter` is the screen's side margin. */
@@ -204,17 +221,18 @@ export const space = {
 /** Corner radii. Nested shapes step down one level. */
 export const radius = {
   xs: 6, // badges, tags
-  sm: 10, // chips, segmented items, small tiles
-  md: 14, // buttons, rows, fields, icon tiles
-  lg: 20, // cards
-  xl: 28, // sheets, the hero card
+  sm: 8, // icon wells in list rows (Settings-style)
+  md: 12, // fields, line rows, tiles
+  lg: 26, // inset-grouped sections and cards (iOS 26)
+  xl: 34, // sheets
+  /** Buttons and chips are capsules, as in iOS 26. */
   full: 999,
 } as const;
 
 /** Control heights. Every tappable thing is at least `minTarget` square. */
 export const size = {
   minTarget: 44,
-  buttonLg: 52,
+  buttonLg: 50,
   buttonMd: 44,
   iconButton: 44,
   row: 56,

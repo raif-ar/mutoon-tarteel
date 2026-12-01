@@ -11,6 +11,7 @@ import {
   size,
   space,
   type,
+  weight,
   type ColorTokens,
 } from "./tokens";
 
@@ -18,6 +19,7 @@ export interface Theme {
   c: ColorTokens;
   dark: boolean;
   type: typeof type;
+  weight: typeof weight;
   arabic: typeof arabic;
   space: typeof space;
   radius: typeof radius;
@@ -79,6 +81,7 @@ const build = (isDark: boolean): Theme => {
     c,
     dark: isDark,
     type,
+    weight,
     arabic,
     space,
     radius,

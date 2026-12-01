@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef } from "react";
 import {
   ScrollView,
-  StyleSheet,
   Text,
   View,
   type ViewStyle,
 } from "react-native";
 import type { FlatLineRef } from "../types/content";
 import { arabicWordStyle } from "./ArabicText";
-import { CheckIcon } from "./MutoonIcons";
 import { Waveform } from "./ui/Waveform";
 import { makeStyles, useTheme } from "../theme/theme";
 import { fonts } from "../theme/fonts";
+import { alpha, scaleCap } from "../theme/tokens";
+import { Symbol } from "../ui";
 
 type WordState =
   | "hidden"
@@ -62,7 +62,7 @@ export function ReciteMushafView({
   listening = false,
   style,
 }: ReciteMushafViewProps) {
-  const { legacy: colors, tint } = useTheme();
+  const t = useTheme();
   const styles = useStyles();
   const scrollRef = useRef<ScrollView>(null);
   const lineOffsets = useRef<number[]>([]);
@@ -129,14 +129,16 @@ export function ReciteMushafView({
               ]}
             >
               {isDoneLine ? (
-                <CheckIcon
-                  size={12}
-                  color={lineHasMistake ? colors.amber : colors.accent}
+                <Symbol
+                  name="checkmark"
+                  size={13}
+                  weight="bold"
+                  color={lineHasMistake ? t.c.dangerText : t.c.accentText}
                 />
               ) : (
                 <Text
                   style={[styles.badgeNum, isActiveLine && styles.badgeNumActive]}
-                  maxFontSizeMultiplier={1.3}
+                  maxFontSizeMultiplier={scaleCap.control}
                 >
                   {String(lineNum)}
                 </Text>
@@ -168,7 +170,7 @@ export function ReciteMushafView({
                           state === "hiddenCurrent" && styles.hiddenCurrentWord,
                           state === "mistakeCurrent" && styles.hiddenSlipWord,
                         ])}
-                        maxFontSizeMultiplier={1.3}
+                        maxFontSizeMultiplier={scaleCap.control}
                       >
                         •
                       </Text>
@@ -177,7 +179,7 @@ export function ReciteMushafView({
                   return (
                     <Text
                       key={`${ref.line.id}-${wordIndex}`}
-                      maxFontSizeMultiplier={1.3}
+                      maxFontSizeMultiplier={scaleCap.control}
                       style={arabicWordStyle([
                         styles.word,
                         state === "upcoming" &&
@@ -213,7 +215,7 @@ export function ReciteMushafView({
                   bars={3}
                   height={11}
                   width={2.5}
-                  color={tint(60)}
+                  color={t.tint(60)}
                 />
               </View>
             ) : null}
@@ -229,14 +231,9 @@ export function ReciteMushafView({
             }}
           >
             {showSection && ref.sectionTitle ? (
-              <View style={styles.sectionRow}>
-                <View style={styles.sectionDivider} />
-                <View style={styles.sectionChip}>
-                  <Text style={styles.sectionChipText} maxFontSizeMultiplier={1.3}>
-                    {ref.sectionTitle}
-                  </Text>
-                </View>
-              </View>
+              <Text style={styles.sectionLabel} accessibilityRole="header" maxFontSizeMultiplier={scaleCap.control}>
+                {ref.sectionTitle}
+              </Text>
             ) : null}
             {lineEl}
           </View>
@@ -247,96 +244,79 @@ export function ReciteMushafView({
   );
 }
 
-const useStyles = makeStyles(({ legacy: colors, tint, shadow }) => ({
+const useStyles = makeStyles((t) => ({
   scroll: { flex: 1 },
   content: {
-    paddingTop: 10,
-    paddingBottom: 24,
+    paddingTop: t.space.sm,
+    paddingBottom: t.space.xl,
   },
-  sectionRow: {
-    flexDirection: "row-reverse",
-    direction: "ltr",
-    alignItems: "center",
-    gap: 10,
-    marginHorizontal: 20,
-    marginTop: 20,
-    marginBottom: 8,
-  },
-  sectionChip: {
-    paddingVertical: 4,
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    backgroundColor: tint(8),
-  },
-  sectionChipText: {
-    fontFamily: fonts.arabic,
-    fontSize: 13,
-    color: colors.accentText,
-    includeFontPadding: false,
-  },
-  sectionDivider: {
-    flex: 1,
-    height: 1,
-    backgroundColor: colors.divider,
+  sectionLabel: {
+    ...t.type.footnote,
+    fontWeight: t.weight.semibold,
+    color: t.c.labelSecondary,
+    textAlign: "right",
+    writingDirection: "rtl",
+    marginHorizontal: t.space.xl,
+    marginTop: t.space.lg,
+    marginBottom: t.space.xs,
   },
   verseCard: {
     position: "relative",
-    marginHorizontal: 16,
-    marginVertical: 3,
-    paddingVertical: 13,
-    paddingHorizontal: 16,
-    borderRadius: 18,
+    marginHorizontal: t.space.md,
+    marginVertical: t.space.xxs,
+    paddingVertical: t.space.sm,
+    paddingHorizontal: t.space.md,
+    borderRadius: t.radius.lg,
+    backgroundColor: t.c.surface,
+    // Same border width in every state, so the active line does not shift.
+    borderWidth: 1.5,
+    borderColor: "transparent",
     flexDirection: "row-reverse",
     direction: "ltr",
     alignItems: "flex-start",
-    gap: 12,
+    gap: t.space.sm,
   },
   verseCardActive: {
-    backgroundColor: tint(7, colors.accent),
-    borderWidth: 1.5,
-    borderColor: tint(28),
-    ...shadow.card,
+    backgroundColor: t.c.accentFill,
+    borderColor: t.c.accent,
   },
   waveWrap: {
     position: "absolute",
-    top: 12,
-    left: 12,
+    top: t.space.sm,
+    left: t.space.sm,
   },
   badge: {
-    width: 25,
-    height: 25,
-    borderRadius: 13,
+    width: 28,
+    height: 28,
+    borderRadius: t.radius.full,
     flexShrink: 0,
-    marginTop: 10,
+    marginTop: 6,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1.5,
-    borderColor: colors.divider,
+    backgroundColor: t.c.accentFill,
   },
   badgeActive: {
-    backgroundColor: colors.accent,
-    borderWidth: 0,
+    backgroundColor: t.c.accent,
   },
   badgeDone: {
-    backgroundColor: tint(11),
-    borderWidth: 0,
+    backgroundColor: t.c.accentFill,
   },
   badgeNum: {
-    fontFamily: fonts.uiBold,
-    fontSize: 11.5,
-    color: colors.textMuted,
+    ...t.type.caption,
+    fontWeight: t.weight.semibold,
+    color: t.c.accentText,
     textAlign: "center",
     includeFontPadding: false,
     fontVariant: ["tabular-nums"],
   },
   badgeNumActive: {
-    color: colors.onAccent,
+    color: t.c.onAccent,
   },
   lineTextWrap: {
     flex: 1,
     flexGrow: 1,
     minWidth: 0,
-    marginTop: 4,
+    marginTop: t.space.xxs,
     direction: "ltr",
   },
   wordRow: {
@@ -346,56 +326,56 @@ const useStyles = makeStyles(({ legacy: colors, tint, shadow }) => ({
     justifyContent: "flex-start",
     alignItems: "center",
     columnGap: 6,
-    rowGap: 4,
+    rowGap: t.space.xxs,
     direction: "ltr",
   },
   word: {
-    fontFamily: fonts.arabic,
-    fontSize: 23,
-    lineHeight: 40,
-    color: colors.ink,
+    ...t.arabic.verse,
+    color: t.c.label,
     textAlign: "right",
     writingDirection: "rtl",
     includeFontPadding: false,
   },
+  /** Words on lines not yet reached. */
   upcomingWord: {
-    color: colors.pending,
+    color: alpha(t.c.label, 80),
   },
+  /** Words still to come on the active line. */
   upcomingActiveLineWord: {
-    color: colors.upcoming,
+    color: alpha(t.c.label, 32),
   },
   recitedWord: {
-    color: colors.accentText,
+    color: t.c.accentText,
   },
   doneLineWord: {
-    color: colors.settled,
+    color: t.c.labelSecondary,
   },
   currentWord: {
-    color: colors.accentText,
-    backgroundColor: tint(10),
-    borderRadius: 4,
+    color: t.c.accentText,
+    backgroundColor: t.c.accentFill,
+    borderRadius: t.radius.xs,
   },
   mistakeWord: {
-    color: colors.errorText,
+    color: t.c.dangerText,
     textDecorationLine: "underline",
     fontFamily: fonts.arabicBold,
   },
   hiddenWord: {
-    color: colors.textMuted,
+    color: t.c.labelSecondary,
     fontSize: 14,
-    lineHeight: 40,
+    lineHeight: t.arabic.verse.lineHeight,
     paddingHorizontal: 2,
   },
   hiddenCurrentWord: {
-    color: colors.accentText,
+    color: t.c.accentText,
     fontSize: 18,
-    backgroundColor: tint(10),
-    borderRadius: 4,
+    backgroundColor: t.c.accentFill,
+    borderRadius: t.radius.xs,
   },
   hiddenSlipWord: {
-    color: colors.errorText,
+    color: t.c.dangerText,
     fontSize: 18,
-    backgroundColor: tint(10, colors.error),
-    borderRadius: 4,
+    backgroundColor: t.c.dangerFill,
+    borderRadius: t.radius.xs,
   },
 }));

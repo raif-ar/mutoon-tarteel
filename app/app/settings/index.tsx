@@ -1,120 +1,28 @@
 import Constants from "expo-constants";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as Sharing from "expo-sharing";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  Alert,
-  AppState,
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  ChevronRightIcon,
-  ShareIcon,
-  ShieldCheckIcon,
-} from "../src/components/MutoonIcons";
-import { ScreenHeader } from "../src/components/ui/ScreenHeader";
-import {
-  getSettings,
-  setSetting,
-  type SettingKey,
-} from "../src/lib/db/database";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, AppState, Linking, ScrollView, Switch, Text } from "react-native";
+import { getSettings, setSetting, type SettingKey } from "../../src/lib/db/database";
 import {
   getMicPermission,
   requestMicPermission,
   type MicPermission,
-} from "../src/lib/recite/audioCapture";
-import { reciteLog } from "../src/lib/reciteLog";
-import { loadDailyPace } from "../src/lib/stats/progressStats";
-import { haptic } from "../src/theme/haptics";
-import { makeStyles, useTheme } from "../src/theme/theme";
-import { scaleCap } from "../src/theme/tokens";
+} from "../../src/lib/recite/audioCapture";
+import { reciteLog } from "../../src/lib/reciteLog";
+import { loadDailyPace } from "../../src/lib/stats/progressStats";
+import { makeStyles, useTheme } from "../../src/theme/theme";
+import { ListRow, ListSection, Segmented } from "../../src/ui";
 
-const GOALS = [5, 10, 20];
-
-interface RowProps {
-  title: string;
-  sub?: string;
-  /** Trailing value, shown in secondary text and read with the title. */
-  value?: string;
-  /** Trailing control or icon. */
-  right?: ReactNode;
-  /**
-   * The row holds its own control (a switch, a segmented control), so the
-   * row is not grouped into one accessibility element.
-   */
-  control?: boolean;
-  /** Makes the whole row a button. */
-  onPress?: () => void;
-  /** The first row of a card has no divider above it. */
-  first?: boolean;
-}
-
-function Row({ title, sub, value, right, control, onPress, first }: RowProps) {
-  const s = useStyles();
-  const label = [title, value].filter(Boolean).join(", ");
-  const content = (
-    <>
-      <View style={s.rowBody}>
-        <Text style={s.rowTitle}>{title}</Text>
-        {sub ? <Text style={s.rowSub}>{sub}</Text> : null}
-      </View>
-      {value ? <Text style={s.value}>{value}</Text> : null}
-      {right}
-    </>
-  );
-
-  if (!onPress) {
-    return (
-      <View
-        style={[s.row, !first && s.rowDivider]}
-        accessible={!control}
-        accessibilityLabel={control ? undefined : [label, sub].filter(Boolean).join(", ")}
-      >
-        {content}
-      </View>
-    );
-  }
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={[label, sub].filter(Boolean).join(", ")}
-      style={({ pressed }) => [
-        s.row,
-        !first && s.rowDivider,
-        pressed && s.rowPressed,
-      ]}
-    >
-      {content}
-    </Pressable>
-  );
-}
-
-function Group({ label, children }: { label?: string; children: ReactNode }) {
-  const s = useStyles();
-  return (
-    <View style={s.group}>
-      {label ? (
-        <Text style={s.groupLabel} accessibilityRole="header">
-          {label}
-        </Text>
-      ) : null}
-      <View style={s.card}>{children}</View>
-    </View>
-  );
-}
+const GOALS = [5, 10, 20].map((minutes) => ({
+  label: String(minutes),
+  value: minutes,
+  accessibilityLabel: `${minutes} minutes a day`,
+}));
 
 /** Daily pace, the two Recite switches, listening status and help. */
 export default function SettingsScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const t = useTheme();
   const s = useStyles();
   const switchTrack = { false: t.c.fillStrong, true: t.c.accent };
@@ -180,13 +88,13 @@ export default function SettingsScreen() {
     [load]
   );
 
+  // Segmented plays the selection haptic itself.
   const chooseGoal = useCallback(
     (minutes: number) => {
-      if (minutes !== goalMin) haptic.select();
       setGoalMin(minutes);
       save("dailyGoalMin", String(minutes));
     },
-    [save, goalMin]
+    [save]
   );
 
   const toggleHideText = useCallback(
@@ -257,195 +165,130 @@ export default function SettingsScreen() {
   const version = Constants.expoConfig?.version;
 
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      <ScreenHeader title="Settings" />
+    <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic">
       {ready ? (
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={[
-            s.scroll,
-            { paddingBottom: insets.bottom + t.space.xxxl },
-          ]}
-        >
-          <Group label="Daily pace">
-            <Row
-              first
-              control
+        <>
+          <ListSection header="Daily pace">
+            <ListRow
               title="Minutes a day"
-              sub={`${minutesToday} of ${goalMin} min done today`}
-              right={
-                <View style={s.seg} accessibilityRole="radiogroup">
-                  {GOALS.map((minutes) => {
-                    const selected = goalMin === minutes;
-                    return (
-                      <Pressable
-                        key={minutes}
-                        onPress={() => chooseGoal(minutes)}
-                        accessibilityRole="radio"
-                        accessibilityLabel={`${minutes} minutes a day`}
-                        accessibilityState={{ selected }}
-                        style={[s.segBtn, selected && s.segBtnOn]}
-                      >
-                        <Text
-                          style={[s.segText, selected && s.segTextOn]}
-                          maxFontSizeMultiplier={scaleCap.control}
-                        >
-                          {minutes}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              }
+              subtitle={`${minutesToday} of ${goalMin} min done today`}
+              accessory={<Segmented options={GOALS} value={goalMin} onChange={chooseGoal} />}
             />
-          </Group>
+          </ListSection>
 
-          <Group label="Reciting">
-            <Row
-              first
-              control
-              title="Hide the text when I start"
-              sub="Recite from memory. The eye button shows it again."
-              right={
-                <Switch
-                  value={hideText}
-                  onValueChange={toggleHideText}
-                  trackColor={switchTrack}
-                  ios_backgroundColor={switchTrack.false}
-                  accessibilityLabel="Hide the text when I start"
-                />
-              }
-            />
-            <Row
-              control
-              title="Mark slips as I recite"
-              sub="Off: slips wait for the summary at the end."
-              right={
-                <Switch
-                  value={markSlips}
-                  onValueChange={toggleMarkSlips}
-                  trackColor={switchTrack}
-                  ios_backgroundColor={switchTrack.false}
-                  accessibilityLabel="Mark slips as I recite"
-                />
-              }
-            />
-          </Group>
+          <ListSection header="Reciting">
+            {[
+              <ListRow
+                key="hide"
+                title="Hide the text when I start"
+                subtitle="Recite from memory. The eye button shows it again."
+                accessory={
+                  <Switch
+                    value={hideText}
+                    onValueChange={toggleHideText}
+                    trackColor={switchTrack}
+                    ios_backgroundColor={switchTrack.false}
+                    accessibilityLabel="Hide the text when I start"
+                  />
+                }
+              />,
+              <ListRow
+                key="slips"
+                title="Mark slips as I recite"
+                subtitle="Off: slips wait for the summary at the end."
+                accessory={
+                  <Switch
+                    value={markSlips}
+                    onValueChange={toggleMarkSlips}
+                    trackColor={switchTrack}
+                    ios_backgroundColor={switchTrack.false}
+                    accessibilityLabel="Mark slips as I recite"
+                  />
+                }
+              />,
+            ]}
+          </ListSection>
 
-          <Group label="Listening">
-            <Row
-              first
-              title="Runs on this phone"
-              sub="No account and no internet needed. Your voice is not uploaded."
-              right={<ShieldCheckIcon size={t.size.icon} color={t.c.accent} />}
-            />
-            <Row
-              title="Microphone"
-              sub={micSub}
-              onPress={onMicPress}
-              value={mic === "granted" ? "On" : "Off"}
-            />
-            <Row
-              title="Check listening"
-              sub="Play a short test clip to the listener on this phone."
-              onPress={() => router.push("/listening-check")}
-              right={<ChevronRightIcon size={t.size.iconSm} color={t.c.icon} />}
-            />
-          </Group>
+          <ListSection header="Listening">
+            {[
+              <ListRow
+                key="device"
+                icon="lock.shield.fill"
+                title="Runs on this phone"
+                subtitle="No account and no internet needed. Your voice is not uploaded."
+                accessibilityLabel="Runs on this phone. No account and no internet needed. Your voice is not uploaded."
+              />,
+              <ListRow
+                key="mic"
+                icon="mic.fill"
+                title="Microphone"
+                subtitle={micSub}
+                value={mic === "granted" ? "On" : "Off"}
+                onPress={onMicPress}
+              />,
+              <ListRow
+                key="check"
+                icon="waveform"
+                title="Check listening"
+                subtitle="Play a short test clip to the listener on this phone."
+                onPress={() => router.push("/settings/listening-check")}
+              />,
+            ]}
+          </ListSection>
 
-          <Group label="Help">
-            <Row
-              first
-              title="Send a recite log"
-              sub="Share the last session's log when something looked wrong."
-              onPress={() => void sendLog()}
-              right={<ShareIcon size={t.size.icon} color={t.c.icon} />}
-            />
-            <Row
-              title="Replay the intro"
-              onPress={replayIntro}
-              right={<ChevronRightIcon size={t.size.iconSm} color={t.c.icon} />}
-            />
-          </Group>
+          <ListSection header="Help">
+            {[
+              <ListRow
+                key="log"
+                icon="square.and.arrow.up"
+                title="Send a recite log"
+                subtitle="Share the last session's log when something looked wrong."
+                onPress={() => void sendLog()}
+                chevron={false}
+              />,
+              <ListRow
+                key="intro"
+                icon="arrow.counterclockwise"
+                title="Replay the intro"
+                onPress={replayIntro}
+              />,
+            ]}
+          </ListSection>
 
-          <Group label="Credits">
-            <Row
-              first
-              title="Listening model"
-              sub="Tilawa (spliced-clean) by yazinsai, licensed CC BY 4.0. Built on tlog by Tarteel and Quranic Universal Ayahs by QUD Technologies, both CC-BY."
-              onPress={() => void Linking.openURL("https://github.com/yazinsai/tilawa")}
-              right={<ChevronRightIcon size={t.size.iconSm} color={t.c.icon} />}
-            />
-            <Row
-              title="Runs on ONNX Runtime"
-              sub="By Microsoft, MIT licence."
-            />
-          </Group>
+          <ListSection
+            header="Credits"
+            footer="Tilawa (spliced-clean) by yazinsai, licensed CC BY 4.0. Built on tlog by Tarteel and Quranic Universal Ayahs by QUD Technologies, both CC-BY."
+          >
+            {[
+              <ListRow
+                key="model"
+                title="Listening model"
+                subtitle="Tilawa by yazinsai, CC BY 4.0"
+                onPress={() => void Linking.openURL("https://github.com/yazinsai/tilawa")}
+              />,
+              <ListRow
+                key="onnx"
+                title="Runs on ONNX Runtime"
+                subtitle="By Microsoft, MIT licence."
+                accessibilityLabel="Runs on ONNX Runtime. By Microsoft, MIT licence."
+              />,
+            ]}
+          </ListSection>
 
-          <Group>
-            <Row
-              first
-              title="Mutoon"
-              sub={version ? `Version ${version}` : undefined}
-            />
-          </Group>
-        </ScrollView>
+          <Text style={s.footer}>{version ? `Mutoon · Version ${version}` : "Mutoon"}</Text>
+        </>
       ) : null}
-    </View>
+    </ScrollView>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  root: { flex: 1, backgroundColor: t.c.bg, direction: "ltr" },
-  scroll: { paddingTop: t.space.xs },
-  group: { marginHorizontal: t.space.gutter, marginBottom: t.space.xl },
-  groupLabel: {
+  root: { flex: 1, backgroundColor: t.c.bg },
+  footer: {
     ...t.type.footnote,
-    fontFamily: t.type.callout.fontFamily,
-    marginHorizontal: t.space.md,
-    marginBottom: t.space.xs,
     color: t.c.labelSecondary,
+    textAlign: "center",
+    marginTop: -t.space.xs,
+    marginBottom: t.space.xxxl,
   },
-  card: {
-    paddingLeft: t.space.md,
-    borderRadius: t.radius.lg,
-    backgroundColor: t.c.surface,
-    ...t.shadow.card,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: t.space.sm,
-    minHeight: t.size.row,
-    paddingVertical: t.space.xs,
-    paddingRight: t.space.md,
-  },
-  rowDivider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: t.c.separator,
-  },
-  rowPressed: { opacity: 0.55 },
-  rowBody: { flex: 1, minWidth: 0 },
-  rowTitle: { ...t.type.body, color: t.c.label },
-  rowSub: { ...t.type.footnote, color: t.c.labelSecondary },
-  value: { ...t.type.body, color: t.c.labelSecondary },
-  seg: {
-    flexDirection: "row",
-    padding: t.space.xxs,
-    gap: t.space.xxs,
-    borderRadius: t.radius.md,
-    backgroundColor: t.c.fill,
-  },
-  segBtn: {
-    minHeight: t.size.minTarget,
-    minWidth: t.size.minTarget,
-    paddingHorizontal: t.space.sm,
-    borderRadius: t.radius.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  // In dark the raised surface is too close to the track; a stronger fill reads as selected.
-  segBtnOn: { backgroundColor: t.dark ? t.c.fillStrong : t.c.surfaceRaised, ...t.shadow.card },
-  segText: { ...t.type.callout, color: t.c.labelSecondary },
-  segTextOn: { color: t.c.label },
 }));

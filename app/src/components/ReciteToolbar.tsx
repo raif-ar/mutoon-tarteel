@@ -1,18 +1,9 @@
-import {
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
-import { BlurView } from "expo-blur";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptic } from "../theme/haptics";
 import { makeStyles, useTheme } from "../theme/theme";
-import { fonts } from "../theme/fonts";
-import { EyeIcon, EyeOffIcon, HintIcon, MicIcon, StopIcon } from "./MutoonIcons";
-import { Press } from "./ui/Press";
+import { scaleCap } from "../theme/tokens";
+import { GlassBar, Symbol } from "../ui";
 
 interface ReciteToolbarProps {
   listening: boolean;
@@ -70,7 +61,7 @@ function InputMeter({ rms, low }: { rms: number; low: boolean }) {
   );
 }
 
-/** Floating control capsule pinned above the bottom safe area. */
+/** Floating Liquid Glass control bar pinned above the bottom safe area. */
 export function ReciteToolbar({
   listening,
   hideUpcoming,
@@ -85,193 +76,169 @@ export function ReciteToolbar({
   onFinish,
 }: ReciteToolbarProps) {
   const styles = useStyles();
-  const { c } = useTheme();
+  const t = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const bottom = Math.max(insets.bottom, 14) + 10;
+  const bottom = insets.bottom + t.space.xs;
   // While listening the level meter joins the row. On narrower phones the
   // accuracy figure steps aside for it (it is on the summary anyway), so
   // Finish is never pushed off the edge.
   const showAccuracy = !(listening && width < 420);
 
   return (
-    <View style={[styles.capsule, { bottom }]}>
-      {Platform.OS === "ios" ? (
-        <BlurView intensity={40} tint={c.blurTint} style={StyleSheet.absoluteFill} />
-      ) : null}
-      <View style={styles.row}>
-        {/* timer + live level */}
-        <View style={styles.timerWrap}>
-          <View style={[styles.recDot, listening && styles.recDotLive]} />
-          <Text style={styles.timer}>{formatTime(elapsedSec)}</Text>
-          {listening ? <InputMeter rms={inputLevel} low={lowInput} /> : null}
-        </View>
-
-        <Pressable
-          style={[styles.sideBtn, !hideUpcoming && styles.sideBtnActive]}
-          onPress={onToggleHideText}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel={hideUpcoming ? "Show text" : "Hide text"}
-        >
-          {hideUpcoming ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
-        </Pressable>
-
-        <Pressable
-          style={styles.sideBtn}
-          onPress={onPeek}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="Hint next word"
-        >
-          <HintIcon size={17} />
-        </Pressable>
-
-        {/* mic */}
-        <Press onPress={() => { haptic.tap(); onToggleListen(); }} scale={0.9} accessibilityLabel={listening ? "Stop listening" : "Start listening"}>
-          <View style={[styles.micBtn, listening && styles.micBtnActive]}>
-            {listening ? (
-              <StopIcon size={20} />
-            ) : (
-              <MicIcon size={22} />
-            )}
-          </View>
-        </Press>
-
-        {/* accuracy */}
-        {showAccuracy ? (
-          <View
-            style={[styles.accuracyPill, elapsedSec === 0 && { opacity: 0.4 }]}
-          >
-            <Text style={styles.accuracyText}>{accuracyPct.toFixed(1)}%</Text>
-          </View>
-        ) : null}
-
-        {/* finish */}
-        <Pressable
-          onPress={canFinish ? onFinish : undefined}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Finish session"
-        >
-          <Text
-            style={[styles.finishText, !canFinish && styles.finishTextDisabled]}
-          >
-            Finish
-          </Text>
-        </Pressable>
+    <GlassBar style={[styles.bar, { bottom }]}>
+      {/* timer + live level */}
+      <View style={styles.timerWrap}>
+        <View style={[styles.recDot, listening && styles.recDotLive]} />
+        <Text style={styles.timer} maxFontSizeMultiplier={scaleCap.control}>
+          {formatTime(elapsedSec)}
+        </Text>
+        {listening ? <InputMeter rms={inputLevel} low={lowInput} /> : null}
       </View>
-    </View>
+
+      <Pressable
+        style={({ pressed }) => [styles.sideBtn, !hideUpcoming && styles.sideBtnActive, pressed && styles.pressed]}
+        onPress={onToggleHideText}
+        accessibilityRole="button"
+        accessibilityLabel={hideUpcoming ? "Show text" : "Hide text"}
+      >
+        <Symbol
+          name={hideUpcoming ? "eye.slash" : "eye"}
+          size={20}
+          color={hideUpcoming ? t.c.label : t.c.accentText}
+        />
+      </Pressable>
+
+      <Pressable
+        style={({ pressed }) => [styles.sideBtn, pressed && styles.pressed]}
+        onPress={onPeek}
+        accessibilityRole="button"
+        accessibilityLabel="Hint next word"
+      >
+        <Symbol name="lightbulb" size={20} color={t.c.label} />
+      </Pressable>
+
+      {/* mic */}
+      <Pressable
+        onPress={() => {
+          haptic.tap();
+          onToggleListen();
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={listening ? "Stop listening" : "Start listening"}
+        style={({ pressed }) => [styles.micBtn, listening && styles.micBtnActive, pressed && styles.pressed]}
+      >
+        <Symbol
+          name={listening ? "stop.fill" : "mic.fill"}
+          size={listening ? 22 : 26}
+          color={t.c.onAccent}
+          weight="semibold"
+        />
+      </Pressable>
+
+      {/* accuracy */}
+      {showAccuracy ? (
+        <Text
+          style={[styles.accuracy, elapsedSec === 0 && styles.accuracyIdle]}
+          maxFontSizeMultiplier={scaleCap.control}
+          accessibilityLabel={`Accuracy ${accuracyPct.toFixed(1)} percent`}
+        >
+          {accuracyPct.toFixed(1)}%
+        </Text>
+      ) : null}
+
+      {/* finish */}
+      <Pressable
+        onPress={canFinish ? onFinish : undefined}
+        disabled={!canFinish}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Finish session"
+        accessibilityState={{ disabled: !canFinish }}
+        style={({ pressed }) => [styles.finishBtn, pressed && styles.pressed]}
+      >
+        <Text
+          style={[styles.finishText, !canFinish && styles.finishTextDisabled]}
+          maxFontSizeMultiplier={scaleCap.control}
+        >
+          Finish
+        </Text>
+      </Pressable>
+    </GlassBar>
   );
 }
 
-const useStyles = makeStyles(({ legacy: colors, tint, shadow }) => ({
-  capsule: {
+const useStyles = makeStyles((t) => ({
+  bar: {
     position: "absolute",
-    left: 16,
-    right: 16,
+    left: t.space.md,
+    right: t.space.md,
     height: 72,
-    borderRadius: 36,
-    backgroundColor: colors.capsule,
-    borderWidth: 1,
-    borderColor: colors.capsuleBorder,
-    overflow: Platform.OS === "ios" ? "hidden" : "visible",
-    ...shadow.float,
-  },
-  row: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
-    gap: 6,
+    paddingHorizontal: t.space.sm,
+    gap: t.space.xxs,
   },
+  pressed: { opacity: 0.6 },
   timerWrap: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: t.space.xxs,
   },
   recDot: {
     width: 7,
     height: 7,
-    borderRadius: 4,
-    backgroundColor: colors.faint,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.icon,
   },
-  recDotLive: {
-    backgroundColor: colors.error,
-  },
+  recDotLive: { backgroundColor: t.c.danger },
   timer: {
-    fontFamily: fonts.uiBold,
-    fontSize: 14,
-    color: colors.ink,
+    ...t.type.footnote,
+    fontWeight: t.weight.semibold,
+    color: t.c.label,
     fontVariant: ["tabular-nums"],
   },
   meterWrap: {
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 2,
-    marginLeft: 3,
+    marginLeft: 2,
     height: 17,
   },
   meterBar: {
     width: 3,
     borderRadius: 1.5,
-    backgroundColor: colors.divider,
+    backgroundColor: t.c.fillStrong,
   },
-  meterBarLit: {
-    backgroundColor: colors.accent,
-  },
-  meterBarLow: {
-    backgroundColor: colors.warning,
-  },
+  meterBarLit: { backgroundColor: t.c.accent },
+  meterBarLow: { backgroundColor: t.c.streak },
   sideBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 1.5,
-    borderColor: colors.divider,
+    width: t.size.iconButton,
+    height: t.size.iconButton,
+    borderRadius: t.radius.full,
     alignItems: "center",
     justifyContent: "center",
   },
-  sideBtnActive: {
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.accentSoft,
-  },
+  sideBtnActive: { backgroundColor: t.c.accentFill },
   micBtn: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    backgroundColor: colors.accent,
+    width: 64,
+    height: 64,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.accent,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: colors.accent,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 9,
-    elevation: 5,
   },
-  micBtnActive: {
-    backgroundColor: colors.error,
-    shadowColor: colors.error,
-  },
-  accuracyPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 10,
-    backgroundColor: tint(8),
-  },
-  accuracyText: {
-    fontFamily: fonts.uiBold,
-    fontSize: 13.5,
-    color: colors.accentText,
+  micBtnActive: { backgroundColor: t.c.danger },
+  accuracy: {
+    ...t.type.footnote,
+    fontWeight: t.weight.semibold,
+    color: t.c.accentText,
     fontVariant: ["tabular-nums"],
   },
-  finishText: {
-    fontFamily: fonts.uiBold,
-    fontSize: 14,
-    color: colors.ink,
+  accuracyIdle: { opacity: 0.4 },
+  finishBtn: {
+    minHeight: t.size.minTarget,
+    justifyContent: "center",
   },
-  finishTextDisabled: {
-    color: colors.textMuted,
-  },
+  finishText: { ...t.type.headline, color: t.c.accentText },
+  finishTextDisabled: { color: t.c.labelSecondary },
 }));

@@ -1,129 +1,113 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useRef } from "react";
-import { FlatList, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { LineRow } from "../../../src/components/ui/LineRow";
-import { ScreenHeader } from "../../../src/components/ui/ScreenHeader";
-import { flattenLines, getMatn } from "../../../src/lib/content/loader";
-import { toMatnListItem } from "../../../src/lib/content/matnMeta";
-import { makeStyles, useTheme } from "../../../src/theme/theme";
-import type { FlatLineRef } from "../../../src/types/content";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
+import { forwardRef, useMemo, useRef } from "react";
+import { Pressable, ScrollView, Text, View, type LayoutChangeEvent } from "react-native";
+import { flattenLines, getMatn, getSectionRanges } from "../../../../src/lib/content/loader";
+import { reciteParams } from "../../../../src/lib/recite/session";
+import { haptic } from "../../../../src/theme/haptics";
+import { makeStyles } from "../../../../src/theme/theme";
+import { scaleCap } from "../../../../src/theme/tokens";
+import { ListSection, VerseRow } from "../../../../src/ui";
+import { detailOptions } from "../../../../src/ui/stackOptions";
 
-/** How often the opening scroll is tried again while rows are still being measured. */
-const SCROLL_RETRIES = 5;
-const SCROLL_RETRY_MS = 60;
-
-export default function SessionStartScreen() {
+/** Every line of the matn, one list section per matn section; tap a line to recite from it. */
+export default function StartFromLineScreen() {
   const { id, at } = useLocalSearchParams<{ id: string; at?: string }>();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
-  const t = useTheme();
   const s = useStyles();
+  const headerHeight = useHeaderHeight();
   const matn = getMatn(id);
-  const matnItem = useMemo(() => toMatnListItem(matn), [matn]);
-  const allLines = useMemo(() => flattenLines(matn), [matn]);
-  const lastLineIndex = Math.max(0, allLines.length - 1);
+  const lines = useMemo(() => flattenLines(matn), [matn]);
+  const sections = useMemo(() => getSectionRanges(matn), [matn]);
+  const lastLine = Math.max(0, lines.length - 1);
 
   // The line to open on (matn-wide index), e.g. the first line of a section.
-  // 0 means the list simply starts at the top.
   const openAt = useMemo(() => {
     const n = Number(at);
     if (at == null || at === "" || !Number.isInteger(n)) return 0;
-    return Math.max(0, Math.min(lastLineIndex, n));
-  }, [at, lastLineIndex]);
+    return Math.max(0, Math.min(lastLine, n));
+  }, [at, lastLine]);
 
-  const listRef = useRef<FlatList<FlatLineRef>>(null);
-  const scrolledToOpenAt = useRef(false);
-  const retriesLeft = useRef(SCROLL_RETRIES);
-  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const targetRef = useRef<View>(null);
+  const scrolled = useRef(false);
+  const viewport = useRef(0);
+  const contentHeight = useRef(0);
 
-  useEffect(
-    () => () => {
-      if (retryTimer.current) clearTimeout(retryTimer.current);
-    },
-    []
-  );
-
-  // Runs once, as soon as the list has content to scroll.
+  // Once the opening line is laid out, bring it to just under the navigation bar.
   const scrollToOpenAt = () => {
-    if (scrolledToOpenAt.current || openAt === 0) return;
-    scrolledToOpenAt.current = true;
-    listRef.current?.scrollToIndex({ index: openAt, animated: false });
-  };
-
-  const beginSession = (startLineIndex: number) => {
-    router.replace({
-      pathname: "/matn/[id]/recite",
-      params: {
-        id,
-        start: String(startLineIndex),
-        end: String(lastLineIndex),
-      },
+    if (scrolled.current || openAt === 0) return;
+    requestAnimationFrame(() => {
+      const row = targetRef.current;
+      const content = contentRef.current;
+      if (!row || !content || scrolled.current) return;
+      // Wait until the list and its viewport are measured, or the target clamps to the top.
+      if (!contentHeight.current || !viewport.current) return;
+      row.measureLayout(content, (_x, y) => {
+        scrolled.current = true;
+        const max = Math.max(-headerHeight, contentHeight.current - viewport.current);
+        const target = Math.min(max, y - headerHeight - 8);
+        scrollRef.current?.scrollTo({ y: target, animated: false });
+      });
     });
   };
 
+  const begin = (from: number) => {
+    haptic.tap();
+    // Leave the picker, so closing Recite returns to the matn page.
+    router.back();
+    router.push({ pathname: "/matn/[id]/recite", params: { ...reciteParams(id, from, lastLine) } });
+  };
+
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      <ScreenHeader
-        title={matnItem.title}
-        subtitle="Where do you want to begin?"
-      />
-
-      <Text style={s.hint}>
-        Tap the line you want to start from. You will recite from that line
-        through the end of the matn.
-      </Text>
-
-      <FlatList
-        ref={listRef}
-        data={allLines}
-        keyExtractor={(r) => r.line.id}
-        contentContainerStyle={[
-          s.list,
-          { paddingBottom: insets.bottom + t.space.xl },
-        ]}
-        showsVerticalScrollIndicator={false}
-        // Rows wrap to different heights, so a row's offset is only known
-        // once every row above it has been laid out. Render through the
-        // opening line (and a screenful past it) in the first pass.
-        initialNumToRender={openAt > 0 ? openAt + 16 : undefined}
-        onContentSizeChange={scrollToOpenAt}
-        onScrollToIndexFailed={({ index }) => {
-          // The rows above the target are not measured yet; they are a
-          // moment later.
-          if (retriesLeft.current <= 0) return;
-          retriesLeft.current -= 1;
-          if (retryTimer.current) clearTimeout(retryTimer.current);
-          retryTimer.current = setTimeout(() => {
-            listRef.current?.scrollToIndex({ index, animated: false });
-          }, SCROLL_RETRY_MS);
+    <>
+      <Stack.Screen options={detailOptions("Start from a line")} />
+      <ScrollView
+        ref={scrollRef}
+        style={s.root}
+        contentInsetAdjustmentBehavior="automatic"
+        onLayout={(e: LayoutChangeEvent) => {
+          viewport.current = e.nativeEvent.layout.height;
+          scrollToOpenAt();
         }}
-        renderItem={({ item }) => (
-          <LineRow
-            number={item.globalIndex + 1}
-            text={item.line.text_ar}
-            onPress={() => beginSession(item.globalIndex)}
-          />
-        )}
-      />
-    </View>
+        onContentSizeChange={(_w, h) => {
+          contentHeight.current = h;
+          scrollToOpenAt();
+        }}
+      >
+        <View ref={contentRef} collapsable={false}>
+          <Text style={s.hint}>
+            Tap the line you want to start from. You will recite from that line through the end of
+            the matn.
+          </Text>
+          {sections.map((section) => (
+            <ListSection key={section.id} header={section.title_ar}>
+              {lines.slice(section.from, section.to + 1).map((l) => (
+                <VerseRow
+                  key={l.line.id}
+                  ref={l.globalIndex === openAt ? targetRef : undefined}
+                  onLayout={l.globalIndex === openAt ? scrollToOpenAt : undefined}
+                  number={l.globalIndex + 1}
+                  text={l.line.text_ar}
+                  onPress={() => begin(l.globalIndex)}
+                />
+              ))}
+            </ListSection>
+          ))}
+        </View>
+      </ScrollView>
+    </>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  root: {
-    flex: 1,
-    backgroundColor: t.c.bg,
-    direction: "ltr",
-  },
+  root: { flex: 1, backgroundColor: t.c.bg },
   hint: {
     ...t.type.footnote,
     color: t.c.labelSecondary,
-    paddingHorizontal: t.space.gutter,
-    paddingBottom: t.space.sm,
-  },
-  list: {
-    paddingHorizontal: t.space.md,
-    gap: t.space.xs,
+    marginHorizontal: t.space.xxl,
+    marginTop: t.space.xs,
+    marginBottom: t.space.md,
   },
 }));
