@@ -196,7 +196,6 @@ export function ReciteMushafView({
               ? "Begin at any line. Mutoon finds your place in a few seconds."
               : "Tap the mic, then begin at any line of the matn."}
           </Text>
-          {listening ? <Waveform active bars={5} height={18} width={3} color={t.c.accent} /> : null}
         </View>
       </View>
     );
