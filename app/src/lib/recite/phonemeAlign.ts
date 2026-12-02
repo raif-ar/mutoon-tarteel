@@ -177,15 +177,15 @@ const TRUST_WORDS = 4;
 const LOST_SYMBOLS = 48;
 const INF = 1e9;
 /** Start-anywhere search (`findStart`): the most recent heard symbols compared against the session. */
-const LOCATE_SYMBOLS = 36;
+export const LOCATE_SYMBOLS = 36;
 /** Not before this many symbols, with this many consonants (about two words). */
 const LOCATE_MIN_SYMBOLS = 14;
-const LOCATE_MIN_CONSONANTS = 7;
+export const LOCATE_MIN_CONSONANTS = 7;
 /** A match must cost at most this per heard symbol... */
-const LOCATE_MAX_COST = 0.22;
+export const LOCATE_MAX_COST = 0.22;
 /** ...and beat every other place (more than this many words away) by this much per symbol. */
-const LOCATE_MARGIN = 0.12;
-const LOCATE_SAME_PLACE = 3;
+export const LOCATE_MARGIN = 0.12;
+export const LOCATE_SAME_PLACE = 3;
 /** Heard tokens kept while looking, and replayed into the alignment once found. */
 const LOCATE_KEEP_TOKENS = 80;
 const LOCATE_REPLAY_TOKENS = 40;
@@ -208,6 +208,73 @@ interface Draft {
   /** Listener frames between the neighbouring words' sounds: where this word was said, if at all. */
   winStart: number;
   winEnd: number;
+}
+
+/** Skeleton symbols of heard phonemes, in order, with repeats collapsed (as `skeleton` does). */
+export function heardSkeleton(tokens: { p: string }[]): string[] {
+  const out: string[] = [];
+  let last = "";
+  for (const t of tokens) {
+    for (const ch of t.p) {
+      const c = fold(ch);
+      if (!c || c === last) continue;
+      last = c;
+      out.push(c);
+    }
+  }
+  return out;
+}
+
+/** Consonants among skeleton symbols. */
+export const consonantCount = (h: string[]): number => h.filter((c) => !isVowel(c)).length;
+
+/**
+ * Where heard symbols `h` were recited among the words `skels`: semi-global alignment of all of `h`
+ * against the words, starting at any word start. Returns the cheapest total cost per start word.
+ */
+export function matchPlaces(h: string[], skels: string[]): Map<number, number> {
+  const m = h.length;
+  let ref = "";
+  const wordAt: number[] = []; // word index of each ref offset
+  const isStart: boolean[] = [];
+  skels.forEach((sk, w) => {
+    for (let k = 0; k < sk.length; k++) { wordAt.push(w); isStart.push(k === 0); }
+    ref += sk;
+  });
+  const N = ref.length;
+  // D[i]: best cost of explaining h[0..j) ending at ref offset i, and where (word) that path began.
+  let prev = new Float64Array(N + 1).fill(INF);
+  let prevFrom = new Int32Array(N + 1).fill(-1);
+  let cur = new Float64Array(N + 1);
+  let curFrom = new Int32Array(N + 1);
+  for (let i = 0; i < N; i++) if (isStart[i]) { prev[i] = 0; prevFrom[i] = wordAt[i]; }
+  for (let j = 1; j <= m; j++) {
+    cur.fill(INF);
+    curFrom.fill(-1);
+    const hc = h[j - 1];
+    for (let i = 0; i <= N; i++) {
+      // extra heard sound
+      let best = prev[i] + insCost(hc);
+      let from = prevFrom[i];
+      if (i > 0) {
+        const sub = prev[i - 1] + subCost(ref[i - 1], hc);
+        if (sub < best) { best = sub; from = prevFrom[i - 1]; }
+        const del = cur[i - 1] + delCost(ref[i - 1]);
+        if (del < best) { best = del; from = curFrom[i - 1]; }
+      }
+      cur[i] = best;
+      curFrom[i] = from;
+    }
+    [prev, cur] = [cur, prev];
+    [prevFrom, curFrom] = [curFrom, prevFrom];
+  }
+  const bestOf = new Map<number, number>();
+  for (let i = 0; i <= N; i++) {
+    const f = prevFrom[i];
+    if (f < 0 || prev[i] >= INF) continue;
+    if (!bestOf.has(f) || prev[i] < bestOf.get(f)!) bestOf.set(f, prev[i]);
+  }
+  return bestOf;
 }
 
 export class PhonemeAligner {
@@ -260,59 +327,10 @@ export class PhonemeAligner {
    * (mutoon repeat phrases, and other speech can match a little anywhere in a long text).
    */
   private locate(): number {
-    const heard: string[] = [];
-    let last = "";
-    for (const t of this.searching) {
-      for (const ch of t.p) {
-        const c = fold(ch);
-        if (!c || c === last) continue;
-        last = c;
-        heard.push(c);
-      }
-    }
-    const h = heard.slice(-LOCATE_SYMBOLS);
+    const h = heardSkeleton(this.searching).slice(-LOCATE_SYMBOLS);
     const m = h.length;
-    if (m < LOCATE_MIN_SYMBOLS || h.filter((c) => !isVowel(c)).length < LOCATE_MIN_CONSONANTS) return -1;
-    let ref = "";
-    const wordAt: number[] = []; // word index of each ref offset
-    const isStart: boolean[] = [];
-    this.skels.forEach((sk, w) => {
-      for (let k = 0; k < sk.length; k++) { wordAt.push(w); isStart.push(k === 0); }
-      ref += sk;
-    });
-    const N = ref.length;
-    // D[i]: best cost of explaining h[0..j) ending at ref offset i, and where (word) that path began.
-    let prev = new Float64Array(N + 1).fill(INF);
-    let prevFrom = new Int32Array(N + 1).fill(-1);
-    for (let i = 0; i < N; i++) if (isStart[i]) { prev[i] = 0; prevFrom[i] = wordAt[i]; }
-    // A path may also start right after the last word (nothing): not useful, left out.
-    for (let j = 1; j <= m; j++) {
-      const cur = new Float64Array(N + 1).fill(INF);
-      const curFrom = new Int32Array(N + 1).fill(-1);
-      const hc = h[j - 1];
-      for (let i = 0; i <= N; i++) {
-        // extra heard sound
-        let best = prev[i] + insCost(hc);
-        let from = prevFrom[i];
-        if (i > 0) {
-          const sub = prev[i - 1] + subCost(ref[i - 1], hc);
-          if (sub < best) { best = sub; from = prevFrom[i - 1]; }
-          const del = cur[i - 1] + delCost(ref[i - 1]);
-          if (del < best) { best = del; from = curFrom[i - 1]; }
-        }
-        cur[i] = best;
-        curFrom[i] = from;
-      }
-      prev = cur;
-      prevFrom = curFrom;
-    }
-    // Best end per start word; then best and runner-up from different places.
-    const bestOf = new Map<number, number>();
-    for (let i = 0; i <= N; i++) {
-      const f = prevFrom[i];
-      if (f < 0 || prev[i] >= INF) continue;
-      if (!bestOf.has(f) || prev[i] < bestOf.get(f)!) bestOf.set(f, prev[i]);
-    }
+    if (m < LOCATE_MIN_SYMBOLS || consonantCount(h) < LOCATE_MIN_CONSONANTS) return -1;
+    const bestOf = matchPlaces(h, this.skels);
     let bestWord = -1;
     let bestCost = INF;
     for (const [w, c] of bestOf) if (c < bestCost) { bestCost = c; bestWord = w; }

@@ -95,6 +95,24 @@ finish), a run-up of one to three lines before the last word (6 of 6), talk 15 d
 61 words followed), and one-line sessions finishing by themselves (12 of 12). `--no-evidence` shows what the
 rule stops.
 
+## Words from elsewhere (strays.ts, 2026-12-02)
+
+Mutoon repeat their phrasing, so a reciter can carry a similar line on ("عند الباء" ... "من الحروف واجب",
+from another line). The aligner absorbs those sounds and nothing turns red. At stop, `findStrays` takes the
+run's heard phonemes that no judged word claimed, splits them at pauses, and matches each phrase against
+the whole session. A phrase is flagged when it has at least 7 consonants, matches somewhere at 0.22 or
+less per symbol (the start-anywhere limits), and every place from 48 words behind to 8 words ahead of the
+reciter (the aligner does not follow a reciter back over committed words, so going back up to about six
+lines is left unclaimed and must not count) explains it at least 0.12 per symbol worse. Going back to repeat a line lands near the reciter and
+is never flagged. Short strays (two words or less) are missed, and so is a stray from more than 48 words back being told
+apart from going back that far. Phrases are looked at in pieces of 36 symbols, so stop stays cheap.
+It runs after `stopListening` returns.
+
+For now strays are only logged (`listen.strays`) and saved in the recording sidecar; they are not slips on
+screen. Gate: no false flags (including going back four lines), 3 of 3 planted lines flagged. Raif's session of
+2026-12-02: 2 flagged, both real (من الحروف واجب after عند الباء; واحذر لدى واو, a later line, after
+إدغاما), and 2 real ones missed (بمثلها أتى for بستة أتت; عند الفاضل).
+
 ## What a session stores (src/lib/recite/session.ts)
 
 - Accuracy is over judged words only (green or red). Words the reciter never reached do not count.

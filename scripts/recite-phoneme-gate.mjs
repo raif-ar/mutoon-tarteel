@@ -46,7 +46,17 @@ function emitTs(rel) {
 }
 const loadTs = (rel) => import(pathToFileURL(emitTs(rel)).href);
 const { lineWordPhonemes } = await loadTs("src/lib/recite/phonemize.ts");
-const { PhonemeAligner, heardToArabic, fold } = await loadTs("src/lib/recite/phonemeAlign.ts");
+const { PhonemeAligner, heardToArabic, fold, skeleton } = await loadTs("src/lib/recite/phonemeAlign.ts");
+const { findStrays } = await loadTs("src/lib/recite/strays.ts");
+/** Words from elsewhere flagged in runs where the reciter said only what was expected (or nothing): must stay 0. */
+const strayTally = { runs: 0, flagged: 0 };
+const countStrays = (label, tokens, verdicts, phon, words) => {
+  const st = findStrays(tokens, verdicts, phon.map((p) => skeleton(p)));
+  strayTally.runs++;
+  strayTally.flagged += st.length;
+  for (const x of st) console.log(`STRAY in ${label}: after word ${x.afterWord}, matches word ${x.word} (${words.slice(x.word, x.word + 3).map((w) => w.w ?? w).join(" ")}) heard ${heardToArabic(x.heard)}`);
+  return st;
+};
 const { makeGopVocab, bestPenalty } = await loadTs("src/lib/recite/gop.ts");
 /** A slip stands only when the expected word scores this badly in the listener's raw frames (nats per sound). */
 const GOP_MAX = flagVal("gop", 1.8);
@@ -151,6 +161,7 @@ function runSession(tokens, frames, lineIds, opts = {}) {
   }
   const u = al.finish(frames + STEP);
   verdicts.push(...u.verdicts);
+  if (!opts.strayLabel?.startsWith("planted")) countStrays(opts.strayLabel ?? lineIds.join("+"), tokens, verdicts, phon, words);
   return { words, verdicts, cursor: u.cursor, liveCursor, shownAt, deliveredAt };
 }
 
@@ -452,8 +463,18 @@ const talkOver = { on: null, off: null };
   }
 }
 
+// Going back several lines to repeat: never words from elsewhere (counted in strayTally by runSession).
+{
+  const ids = ["intro_l001", "intro_l004", "intro_l005", "intro_l008", "intro_l009"];
+  const wavOf = (id) => join(EVAL, manifest.cases.find((c) => c.lineId === id).wav);
+  const h = await hear(concat([...ids.map(wavOf), wavOf("intro_l001"), wavOf("intro_l004")], "back-four-lines.wav"));
+  runSession(h.tokens, h.frames, ids, { strayLabel: "back four lines" });
+  console.log(`## going back four lines: strays so far ${strayTally.flagged}`);
+}
+
 // (j) start anywhere: the session is the whole matn and the reciter starts wherever they like.
 console.log("## start anywhere in the whole matn");
+const strayPlanted = { cases: 0, caught: 0 };
 const anywhere = { cases: 0, found: 0, late: 0, wrongPlace: 0, reds: 0, foundAfter: [], garbage: 0, garbageFound: 0, garbageShown: 0 };
 {
   const allIds = lines.map((l) => l.id);
@@ -474,7 +495,8 @@ const anywhere = { cases: 0, found: 0, late: 0, wrongPlace: 0, reds: 0, foundAft
     const u = al.finish(h.frames + STEP);
     verdicts.push(...u.verdicts);
     if (u.startWord >= 0 && startWord < 0) startWord = u.startWord;
-    return { words, verdicts, cursor: Math.max(cursor, u.cursor), startWord, foundAt };
+    const strays = h.planted ? findStrays(h.tokens, verdicts, phon.map((p) => skeleton(p))) : countStrays("start anywhere", h.tokens, verdicts, phon, words);
+    return { words, verdicts, cursor: Math.max(cursor, u.cursor), startWord, foundAt, strays };
   };
   // Each real clip, and two- and three-line runs of consecutive real clips where the matn has them consecutive.
   const real = manifest.cases.map((c) => ({ ids: [c.lineId], wav: join(EVAL, c.wav), h: heardCache[c.wav] }));
@@ -506,6 +528,18 @@ const anywhere = { cases: 0, found: 0, late: 0, wrongPlace: 0, reds: 0, foundAft
     anywhere.garbageShown += Math.max(0, r.cursor - Math.max(0, r.startWord));
     if (VERBOSE || r.startWord >= 0) console.log(`not recitation (${wav.split("/").pop()}): started at ${r.startWord}, shown ${Math.max(0, r.cursor - Math.max(0, r.startWord))}`);
   }
+  // A line from elsewhere said between two consecutive lines: flagged as words from elsewhere.
+  for (const [a, x, b] of [["intro_l004", "noon_l019", "intro_l005"], ["noon_l007", "intro_l001", "noon_l008"], ["noon_l021", "intro_l009", "noon_l022"]]) {
+    const wavOf = (id) => join(EVAL, manifest.cases.find((c) => c.lineId === id).wav);
+    const h = await hear(concat([wavOf(a), wavOf(x), wavOf(b)], `stray-${a}-${x}.wav`));
+    h.planted = true;
+    const r = runAnywhere(h);
+    strayPlanted.cases++;
+    const at = firstWordOf[x];
+    const hit = r.strays.some((st) => Math.abs(st.word - at) <= 3);
+    if (hit) strayPlanted.caught++;
+    console.log(`${x} said between ${a} and ${b}: ${hit ? "flagged" : "NOT flagged"} (strays: ${r.strays.map((st) => `${st.word}@${st.afterWord}`).join(" ") || "none"}; expected word ${at}); started ${r.startWord}`);
+  }
 }
 
 const lat = stats.lat.sort((a, b) => a - b);
@@ -535,6 +569,7 @@ const fl = stats.floorLat.sort((a, b) => a - b);
 console.log(`the listener delivers a word's last sound after it ended: median ${fl[Math.floor(fl.length / 2)] ?? 0} ms, p90 ${fl[Math.floor(fl.length * 0.9)] ?? 0} ms (the model's 320 ms steps and look-ahead: the floor for lighting up)`);
 console.log(`word lights up after it ended: median ${spct(0.5)} ms, p90 ${spct(0.9)} ms, max ${shownLat[shownLat.length - 1] ?? 0} ms; from the fourth word of a session on: median ${lpct(0.5)} ms, p90 ${lpct(0.9)} ms`);
 console.log(`verdict delay after the word ended: median ${pct(0.5)} ms, p90 ${pct(0.9)} ms, max ${lat[lat.length - 1] ?? 0} ms`);
+console.log(`words from elsewhere: ${strayTally.flagged} flagged in ${strayTally.runs} runs without any (must be 0); planted lines from elsewhere flagged ${strayPlanted.caught}/${strayPlanted.cases}`);
 console.log(`listener speed: ${(audioMs / cpuMs).toFixed(0)}x real time on this machine (onnxruntime-node, 1 thread)`);
 await backend.release();
 const failed = stats.falseReds > MAX_FALSE_REDS || stats.caught < stats.planted || stats.extraReds > 0 || stats.unjudged > 0 ||
@@ -542,6 +577,6 @@ const failed = stats.falseReds > MAX_FALSE_REDS || stats.caught < stats.planted 
   other.shown > 0 || other.judged > 0 || other.chatterShown > 0 || other.afterChatterReds > 0 || other.afterChatterCursor < other.afterChatterWords ||
   endings.finished < endings.cases || endings.reds > 0 || endings.selfFinished < endings.selfCases ||
   runUp.finished < runUp.cases || runUp.reds > 0 ||
-  anywhere.wrongPlace > 0 || anywhere.reds > 0 || anywhere.garbageFound > 0 || anywhere.found < anywhere.cases || (talkOver.on && (talkOver.on.live < talkOver.off.live || talkOver.on.reds > talkOver.off.reds)) || afterLock.judged > afterLock.leaked || afterLock.leaked > 3;
+  anywhere.wrongPlace > 0 || anywhere.reds > 0 || anywhere.garbageFound > 0 || anywhere.found < anywhere.cases || (talkOver.on && (talkOver.on.live < talkOver.off.live || talkOver.on.reds > talkOver.off.reds)) || afterLock.judged > afterLock.leaked || afterLock.leaked > 3 || strayTally.flagged > 0;
 console.log(failed ? "GATE FAILED" : "GATE PASSED");
 process.exit(failed ? 1 : 0);
