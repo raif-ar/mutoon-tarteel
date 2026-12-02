@@ -1,15 +1,15 @@
 import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { getMatn } from "../../../src/lib/content/loader";
-import { toMatnListItem } from "../../../src/lib/content/matnMeta";
-import { listSlips, type SlipRow } from "../../../src/lib/db/database";
-import { liveSlips } from "../../../src/lib/recite/reviewSlips";
-import { practiceParams } from "../../../src/lib/recite/session";
-import { haptic } from "../../../src/theme/haptics";
-import { makeStyles, useTheme } from "../../../src/theme/theme";
-import { Button, Hero, LineBadge, ListRow, ListSection, Symbol } from "../../../src/ui";
-import { detailOptions } from "../../../src/ui/stackOptions";
+import { getMatn } from "../src/lib/content/loader";
+import { toMatnListItem } from "../src/lib/content/matnMeta";
+import { listSlips, type SlipRow } from "../src/lib/db/database";
+import { liveSlips } from "../src/lib/recite/reviewSlips";
+import { practiceParams } from "../src/lib/recite/session";
+import { haptic } from "../src/theme/haptics";
+import { makeStyles, useTheme } from "../src/theme/theme";
+import { Button, Hero, LineBadge, ListRow, ListSection, Symbol } from "../src/ui";
+import { detailOptions } from "../src/ui/stackOptions";
 
 /** A line with at least one word still to review. */
 interface ReviewLine {

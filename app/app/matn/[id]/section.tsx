@@ -1,11 +1,11 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { getMatn, getSectionRanges } from "../../../../src/lib/content/loader";
-import { reciteParams } from "../../../../src/lib/recite/session";
-import { haptic } from "../../../../src/theme/haptics";
-import { makeStyles } from "../../../../src/theme/theme";
-import { ArabicLine, ListRow, ListSection } from "../../../../src/ui";
+import { getMatn, getSectionRanges } from "../../../src/lib/content/loader";
+import { reciteParams } from "../../../src/lib/recite/session";
+import { haptic } from "../../../src/theme/haptics";
+import { makeStyles } from "../../../src/theme/theme";
+import { ArabicLine, ListRow, ListSection } from "../../../src/ui";
 
 /** A sheet with the ways into one section: recite it, listen to it, or pick a line. */
 export default function SectionSheet() {
@@ -29,12 +29,12 @@ export default function SectionSheet() {
   // Listen and the line picker live in this stack, so they take the sheet's place.
   const listen = () =>
     router.replace({
-      pathname: "/library/[id]/listen",
+      pathname: "/matn/[id]/listen",
       params: { id, start: String(from), end: String(to) },
     });
 
   const pickLine = () =>
-    router.replace({ pathname: "/library/[id]/start", params: { id, at: String(from) } });
+    router.replace({ pathname: "/matn/[id]/start", params: { id, at: String(from) } });
 
   return (
     <ScrollView style={s.root} contentContainerStyle={s.content}>

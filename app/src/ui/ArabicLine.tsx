@@ -22,6 +22,8 @@ export function ArabicLine({
   const s = useStyles();
   return (
     <Text
+      // The matn is already large; past 1.5x a line breaks into one word per row.
+      maxFontSizeMultiplier={size === "line" ? 2 : 1.5}
       style={[
         size === "hero" ? s.hero : size === "display" ? s.display : s.line,
         onHero && s.onHero,

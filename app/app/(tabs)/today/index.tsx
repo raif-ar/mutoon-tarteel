@@ -112,7 +112,7 @@ export default function TodayScreen() {
     const section = getSectionRanges(getMatn(next.matn.id)).find((r) => startLine >= r.from && startLine <= r.to);
     if (!section) return;
     router.push({
-      pathname: "/library/[id]/listen",
+      pathname: "/matn/[id]/listen",
       params: { id: next.matn.id, start: String(section.from), end: String(section.to) },
     });
   };
@@ -219,7 +219,7 @@ export default function TodayScreen() {
               subtitle={`${plural(review.lines, "line")} · ${review.matnTitle}`}
               icon="arrow.uturn.backward"
               iconColor={t.c.danger}
-              onPress={() => router.push("/today/review")}
+              onPress={() => router.push("/review")}
             />
           </ListSection>
         ) : null}
@@ -233,7 +233,7 @@ export default function TodayScreen() {
                 title={m.title}
                 kind={m.category.toLowerCase() as "tajweed" | "aqeedah" | "hadith"}
                 progress={m.totalLines ? Math.min(1, (progress[m.id] ?? 0) / m.totalLines) : 0}
-                onPress={() => router.push({ pathname: "/library/[id]", params: { id: m.id } })}
+                onPress={() => router.push({ pathname: "/matn/[id]", params: { id: m.id } })}
               />
             </View>
           ))}

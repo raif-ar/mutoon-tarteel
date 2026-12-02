@@ -75,7 +75,7 @@ export default function LibraryScreen() {
                       title={m.title}
                       kind={m.category.toLowerCase() as CoverKind}
                       progress={m.totalLines ? Math.min(1, (progress[m.id] ?? 0) / m.totalLines) : 0}
-                      onPress={() => router.push({ pathname: "/library/[id]", params: { id: m.id } })}
+                      onPress={() => router.push({ pathname: "/matn/[id]", params: { id: m.id } })}
                     />
                   </View>
                 ))}

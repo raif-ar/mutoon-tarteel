@@ -4,14 +4,14 @@ import * as Speech from "expo-speech";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { getMatn } from "../../../../src/lib/content/loader";
-import { toMatnListItem } from "../../../../src/lib/content/matnMeta";
-import { planFromParams, reciteParams } from "../../../../src/lib/recite/session";
-import { haptic } from "../../../../src/theme/haptics";
-import { makeStyles, useTheme } from "../../../../src/theme/theme";
-import { scaleCap } from "../../../../src/theme/tokens";
-import { ArabicLine, GlassBar, Hero, ListSection, Orb, Symbol, VerseRow } from "../../../../src/ui";
-import { detailOptions } from "../../../../src/ui/stackOptions";
+import { getMatn } from "../../../src/lib/content/loader";
+import { toMatnListItem } from "../../../src/lib/content/matnMeta";
+import { planFromParams, reciteParams } from "../../../src/lib/recite/session";
+import { haptic } from "../../../src/theme/haptics";
+import { makeStyles, useTheme } from "../../../src/theme/theme";
+import { scaleCap } from "../../../src/theme/tokens";
+import { ArabicLine, GlassBar, Hero, ListSection, Orb, Symbol, VerseRow } from "../../../src/ui";
+import { detailOptions } from "../../../src/ui/stackOptions";
 
 /** Tall enough for the 64pt Orb with 8pt of glass around it. */
 const BAR_HEIGHT = 80;

@@ -2,12 +2,12 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useMemo, useRef } from "react";
 import { ScrollView, Text, View, type LayoutChangeEvent } from "react-native";
-import { flattenLines, getMatn, getSectionRanges } from "../../../../src/lib/content/loader";
-import { reciteParams } from "../../../../src/lib/recite/session";
-import { haptic } from "../../../../src/theme/haptics";
-import { makeStyles } from "../../../../src/theme/theme";
-import { ListSection, VerseRow } from "../../../../src/ui";
-import { detailOptions } from "../../../../src/ui/stackOptions";
+import { flattenLines, getMatn, getSectionRanges } from "../../../src/lib/content/loader";
+import { reciteParams } from "../../../src/lib/recite/session";
+import { haptic } from "../../../src/theme/haptics";
+import { makeStyles } from "../../../src/theme/theme";
+import { ListSection, VerseRow } from "../../../src/ui";
+import { detailOptions } from "../../../src/ui/stackOptions";
 
 /** Every line of the matn, one list section per matn section; tap a line to recite from it. */
 export default function StartFromLineScreen() {

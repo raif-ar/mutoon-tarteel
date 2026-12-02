@@ -148,7 +148,7 @@ export default function ProgressScreen() {
                     title={m.title}
                     kind={m.category.toLowerCase() as "tajweed" | "aqeedah" | "hadith"}
                     progress={m.totalLines ? Math.min(1, linesDone(m.id) / m.totalLines) : 0}
-                    onPress={() => router.push({ pathname: "/library/[id]", params: { id: m.id } })}
+                    onPress={() => router.push({ pathname: "/matn/[id]", params: { id: m.id } })}
                   />
                 </View>
               ))}

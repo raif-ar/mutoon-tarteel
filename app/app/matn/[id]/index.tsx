@@ -1,16 +1,16 @@
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { Ring } from "../../../../src/components/ui/Ring";
-import { getMatn, getSectionRanges } from "../../../../src/lib/content/loader";
-import { toMatnListItem } from "../../../../src/lib/content/matnMeta";
-import { reciteParams } from "../../../../src/lib/recite/session";
-import { loadMatnCoverage, type MatnCoverage } from "../../../../src/lib/stats/progressStats";
-import { haptic } from "../../../../src/theme/haptics";
-import { makeStyles, useTheme } from "../../../../src/theme/theme";
-import { scaleCap } from "../../../../src/theme/tokens";
-import { ArabicLine, Button, Hero, ListRow, ListSection, Symbol } from "../../../../src/ui";
-import { detailOptions } from "../../../../src/ui/stackOptions";
+import { Ring } from "../../../src/components/ui/Ring";
+import { getMatn, getSectionRanges } from "../../../src/lib/content/loader";
+import { toMatnListItem } from "../../../src/lib/content/matnMeta";
+import { reciteParams } from "../../../src/lib/recite/session";
+import { loadMatnCoverage, type MatnCoverage } from "../../../src/lib/stats/progressStats";
+import { haptic } from "../../../src/theme/haptics";
+import { makeStyles, useTheme } from "../../../src/theme/theme";
+import { scaleCap } from "../../../src/theme/tokens";
+import { ArabicLine, Button, Hero, ListRow, ListSection, Symbol } from "../../../src/ui";
+import { detailOptions } from "../../../src/ui/stackOptions";
 
 /** One matn: how far it is recited, the two ways in, and its sections. */
 export default function MatnScreen() {
@@ -61,7 +61,7 @@ export default function MatnScreen() {
     const section = sections.find((x) => line >= x.from && line <= x.to);
     if (!section) return;
     router.push({
-      pathname: "/library/[id]/listen",
+      pathname: "/matn/[id]/listen",
       params: { id, start: String(section.from), end: String(section.to) },
     });
   };
@@ -137,7 +137,7 @@ export default function MatnScreen() {
                   accessibilityLabel={`${section.title_ar}, ${subtitle}${complete ? ", done" : ""}`}
                   onPress={() =>
                     router.push({
-                      pathname: "/library/[id]/section",
+                      pathname: "/matn/[id]/section",
                       params: { id, sec: String(i) },
                     })
                   }
