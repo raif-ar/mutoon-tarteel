@@ -265,39 +265,23 @@ export class ReciteEngine {
           for (let i = final.cursor; i < this.state.wordCursor; i++) this.shownAtMs.delete(i);
           this.state = { ...this.state, wordCursor: final.cursor, ...this.position(final.cursor) };
         }
+        this.markStrays();
       } catch (e) {
         reciteLog.error("listen.drain", { message: e instanceof Error ? e.message : String(e) });
       }
     }
     this.run++;
     this.listener = null;
-    // Words from another place of the matn said in between (a similar line carried on): looked for
-    // after stopping returns, then logged and kept with the recording. Not shown as slips yet.
-    const recording = this.recording;
-    this.recording = null;
-    const tokens = this.runTokens;
-    const spans = this.runSpans;
-    const skels = this.skels;
-    const endCursor = this.state.wordCursor;
     this.runTokens = [];
     this.runSpans = [];
-    setTimeout(() => {
-      try {
-        const strays = findStrays(tokens, spans, skels);
-        if (strays.length) {
-          reciteLog.listen("strays", {
-            s: strays.map((x) => `${x.afterWord}>${x.word}:${heardToArabic(x.heard)}@${x.fromFrame * LISTENER_FRAME_MS}ms`),
-          });
-          recording?.addStrays(strays);
-        }
-      } catch (e) {
-        reciteLog.error("listen.strays", { message: e instanceof Error ? e.message : String(e) });
-      }
+    if (this.recording) {
+      const recording = this.recording;
+      this.recording = null;
       // Written in the background: stopping must not wait for a large file.
-      void recording?.save(endCursor).then((uri) => {
+      void recording.save(this.state.wordCursor).then((uri) => {
         if (uri) reciteLog.session("recording", { file: uri.split("/").pop() });
       });
-    }, 0);
+    }
     this.patch({ isListening: false, isPreparing: false, stuckHint: false, inputLevel: 0, lowInput: false });
     if (this.heardSinceLog) {
       // The sounds since the last "heard" line, so a short attempt is in the log too.
@@ -395,6 +379,29 @@ export class ReciteEngine {
     for (let i = this.state.wordCursor; i < cursor; i++) if (!this.shownAtMs.has(i)) this.shownAtMs.set(i, audioMs);
     this.state = { ...this.state, wordCursor: cursor, ...this.position(cursor), stuckHint: false };
     this.emitNow();
+  }
+
+  /**
+   * Words from another place of the matn said in between (a similar line carried on, see strays.ts).
+   * The word the reciter should have said next goes red, with what they said instead as "heard".
+   */
+  private markStrays(): void {
+    const strays = findStrays(this.runTokens, this.runSpans, this.skels);
+    if (strays.length === 0) return;
+    reciteLog.listen("strays", {
+      s: strays.map((x) => `${x.afterWord}>${x.word}:${heardToArabic(x.heard)}@${x.fromFrame * LISTENER_FRAME_MS}ms`),
+    });
+    this.recording?.addStrays(strays);
+    let { mistakes } = this.state;
+    for (const x of strays) {
+      const index = x.afterWord + 1;
+      const w = this.words[index];
+      if (!w || index >= this.state.wordCursor || mistakes.some((m) => m.globalWordIndex === index)) continue;
+      const slip: Slip = { kind: "wrong", globalWordIndex: index, lineIndex: w.lineIndex, wordIndex: w.wordIndex, expectedWord: w.word, heard: heardToArabic(x.heard) };
+      mistakes = [...mistakes, slip].sort((a, b) => a.globalWordIndex - b.globalWordIndex);
+      reciteLog.mistake({ word: index, kind: slip.kind, expected: slip.expectedWord, heard: slip.heard, err: 1, atMs: x.fromFrame * LISTENER_FRAME_MS });
+    }
+    if (mistakes !== this.state.mistakes) this.state = { ...this.state, mistakes };
   }
 
   private apply(update: AlignerUpdate): void {
