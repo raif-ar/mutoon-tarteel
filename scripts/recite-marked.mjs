@@ -194,7 +194,7 @@ async function pass(wav, skip) {
     const from = e?.winStart ?? Math.max(0, v.startFrame - 3), to = e?.winEnd ?? v.endFrame + 3;
     const pen = v.startFrame >= 0 && to >= from ? h.tokens.penalty(al.skels[v.index], from, to) : NaN;
     const prev = rows.get(v.index);
-    // A word said wrong and then said again right (the reciter went back) counts as caught: it was red.
+    // A word that was red at any point counts as caught.
     rows.set(v.index, { i: v.index, ok: v.ok, err: v.err, consBad: v.consBad, cons: v.cons, heard: v.heard, pen, wasRed: !v.ok || prev?.wasRed === true, first: prev?.first ?? { ok: v.ok, heard: v.heard } });
   }
   return rows;

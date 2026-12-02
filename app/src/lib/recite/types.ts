@@ -44,7 +44,7 @@ export interface ReciteEngineState {
   /**
    * Furthest word recited this session (>= wordCursor). After going back with the button
    * (rewindAndRetry) `wordCursor` moves back and the words wordCursor <= i < readThrough were read
-   * before: they stay shown as read, with their slips, until they are recited again.
+   * before: they stay shown as read, and their slips stay (reciting a word again never clears a slip).
    */
   readThrough: number;
   /**

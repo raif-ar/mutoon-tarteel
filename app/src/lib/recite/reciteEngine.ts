@@ -81,8 +81,6 @@ export class ReciteEngine {
   private lastLoudMs = 0;
   /** Furthest word read before the reciter last went back with the button (see state.readThrough). */
   private readFloor = 0;
-  /** Slips on words the reciter went back over with the button: recited again, they are judged again. */
-  private redo = new Set<number>();
   private smoothedRms = 0;
   /** Phonemes heard since the last "heard" log line, and when that line was written. */
   private heardSinceLog = "";
@@ -156,7 +154,6 @@ export class ReciteEngine {
       },
     });
     this.readFloor = 0;
-    this.redo = new Set();
     this.state = {
       ...this.state,
       startWord: options.startAnywhere ? -1 : 0,
@@ -340,9 +337,9 @@ export class ReciteEngine {
     await this.chain;
     this.aligner.resetTo(target);
     // What was read stays read: the words from here to the furthest one keep their place on the
-    // page and their slips. Reciting a slipped word again gives it a new verdict (see apply).
+    // page and their slips. A slip is never taken back by reciting the word again: going back is
+    // for momentum (Raif, 2026-12-02), and the first verdict on a word stands.
     this.readFloor = Math.max(this.readFloor, this.state.readThrough);
-    this.redo = new Set(this.state.mistakes.filter((m) => m.globalWordIndex >= target).map((m) => m.globalWordIndex));
     this.state = {
       ...this.state,
       wordCursor: target,
@@ -436,14 +433,12 @@ export class ReciteEngine {
 
   private apply(update: AlignerUpdate): void {
     this.recording?.addVerdicts(update.verdicts);
-    // A retaken word is not where the reciter moved on from: the place for "words from elsewhere"
-    // stays the furthest judged word, or the rest of the repeat would look like another place.
-    for (const v of update.verdicts) if (!v.redo) this.runSpans.push({ index: v.index, startFrame: v.startFrame, endFrame: v.endFrame });
+    for (const v of update.verdicts) this.runSpans.push({ index: v.index, startFrame: v.startFrame, endFrame: v.endFrame });
     if (this.listenStartMs > 0) {
       for (const v of update.verdicts) {
         const shown = this.shownAtMs.get(v.index);
         // From the end of the word's last sound to the moment it lit up, as the reciter saw it.
-        if (shown !== undefined && v.endFrame >= 0 && !v.redo) this.perf.lit.push(shown - (v.endFrame + 1) * LISTENER_FRAME_MS);
+        if (shown !== undefined && v.endFrame >= 0) this.perf.lit.push(shown - (v.endFrame + 1) * LISTENER_FRAME_MS);
       }
     }
     if (update.verdicts.length > 0) {
@@ -452,13 +447,6 @@ export class ReciteEngine {
     }
     let { mistakes } = this.state;
     for (const v of update.verdicts) {
-      // A slipped word recited again: right this time takes the slip back (the reciter went back on
-      // their own and said it clearly, or went back with the button and it passed); wrong again keeps it.
-      if (v.ok && (v.redo || this.redo.has(v.index)) && mistakes.some((m) => m.globalWordIndex === v.index)) {
-        mistakes = mistakes.filter((m) => m.globalWordIndex !== v.index);
-        reciteLog.listen("retaken", { word: v.index });
-      }
-      this.redo.delete(v.index);
       if (v.ok || mistakes.some((m) => m.globalWordIndex === v.index)) continue;
       const w = this.words[v.index];
       if (!w) continue;

@@ -44,11 +44,6 @@ export interface WordVerdict {
   endFrame: number;
   /** Frame at which the verdict was committed. */
   atFrame: number;
-  /**
-   * The reciter went back and said a word that had been marked as a slip again, clearly: the
-   * earlier slip is taken back. Only ever set on an `ok` verdict for an already judged word.
-   */
-  redo?: boolean;
 }
 
 export interface AlignerOptions {
@@ -970,29 +965,7 @@ export class PhonemeAligner {
       let w = 0;
       while (w < ends.length && ends[w] <= front) w++;
       if (w < fw) this.back = backFrom + w;
-      // A word marked as a slip earlier, said again clearly on the way: the slip is taken back.
-      // Clearly heard only, and only words the repeat has fully passed; anything less leaves it red.
-      for (let wi = 0; wi < Math.min(w, fw); wi++) {
-        const index = backFrom + wi;
-        if (!this.slipped.has(index) || starts[wi] < backRow) continue;
-        if (mode === "live" && front - ends[wi] < this.opts.holdback) continue;
-        const k = wi - fw;
-        if (heardAs(k) !== 2) continue;
-        const e = evidence(k);
-        // Every consonant right this time: a clear word with one consonant still off may be the same
-        // mistake again (the stricter check that made it red is not asked here), so it stays red.
-        if (e.consBad > 0) continue;
-        let heard = "";
-        let startFrame = -1;
-        let endFrame = -1;
-        for (let q = starts[wi]; q < ends[wi]; q++) {
-          heard += heardOn[q];
-          if (frameOn[q] > endFrame) endFrame = frameOn[q];
-          if (startFrame < 0 && frameFirst[q] >= 0) startFrame = frameFirst[q];
-        }
-        this.slipped.delete(index);
-        verdicts.push({ index, ok: true, redo: true, err: e.err, consBad: e.consBad, cons: e.cons, conf: 0, heard, startFrame, endFrame, atFrame: now });
-      }
+      // A slip on a word they pass again stays: going back is for momentum, not for fixing a red word.
     }
 
     // Commit words the front is safely past (all passed words when settled or final).

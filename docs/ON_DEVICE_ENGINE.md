@@ -170,11 +170,11 @@ Going back:
   `BACK_SYMBOLS` (12, about three words) of them matched there, `update.position` is the earlier word the
   reciter is on; `cursor` stays at the furthest word. The engine exposes it as `state.positionWord`
   (<= `wordCursor`), for the highlight. Only within `BACK_WORDS` (18) of the committed point.
-- **A slip said again.** A slipped word the repeat has passed, clearly heard with every consonant right, gets
-  an `ok` verdict with `redo: true` and the engine removes the slip. Anything less leaves it red (the same
-  mistake repeated must not clear it).
+- **A slip said again stays a slip.** Going back is for momentum, not for fixing a red word (Raif,
+  2026-12-02): the first verdict on a word stands, by voice and with the button. (A first version cleared a
+  slipped word that was repeated clearly; removed the same day.)
 - **With the button (`rewindAndRetry`).** `wordCursor` moves back; `state.readThrough` keeps the furthest
-  word, and the words between keep their slips until they are judged again (ok removes the slip).
+  word, and the words between keep their slips.
   The screen should ink `startWord <= i < readThrough` and count slips against `readThrough`.
 - **Trust history.** One-consonant words are left out of it (they can never be clear): a run of short words
   at the end of a session ("زد في تقى ضع ظالما") used it up and the last word never lit.
