@@ -27,8 +27,7 @@ if (!existsSync(file)) {
 let src = readFileSync(file, "utf8");
 if (src.includes(MARK) || src.includes(`((dict["interval"] as? NSNumber)?.intValue)`)) {
   console.log("audio-studio patch: already applied");
-  process.exit(0);
-}
+} else {
 let changed = 0;
 for (const key of FIELDS) {
   const re = new RegExp(`dict\\["${key}"\\] as\\? Int`, "g");
@@ -43,3 +42,99 @@ if (changed < 3) {
 src = src.replace("import AVFoundation", `import AVFoundation\n${MARK}, which \`as? Int\` drops (see scripts/patch-audio-studio.mjs)`);
 writeFileSync(file, src);
 console.log(`audio-studio patch: ${changed} fields now read as numbers`);
+}
+
+/**
+ * Second patch: say why the microphone did not start.
+ *
+ * The library answers every failed start with "Failed to start recording." and logs the reason only
+ * in debug builds. On a TestFlight build that left nothing to go on (builds 22 and 23: the mic
+ * refused to start on one phone, cause unknown). The reason iOS gave, and what the audio session
+ * looked like, now travel with the error to the Recite screen and the recite log.
+ */
+{
+  const dir = join(root, "app/node_modules/@siteed/audio-studio/ios");
+  const mgrFile = join(dir, "AudioStreamManager.swift");
+  const modFile = join(dir, "AudioStudioModule.swift");
+  const MARK2 = "mutoonStartFailure";
+  let mgr = readFileSync(mgrFile, "utf8");
+  let mod = readFileSync(modFile, "utf8");
+  if (mgr.includes(MARK2) && mod.includes(MARK2)) {
+    console.log("audio-studio patch: start-failure reason already applied");
+  } else {
+    const swap = (src, from, to, name) => {
+      if (!src.includes(from)) {
+        console.error(`audio-studio patch: could not find "${name}"; the library changed, check the patch`);
+        process.exit(1);
+      }
+      return src.split(from).join(to);
+    };
+    const why = (text) => `mutoonStartFailure = ${text} + mutoonSessionState()`;
+    mgr = swap(
+      mgr,
+      "    private let audioEngine = AVAudioEngine()\n",
+      `    private let audioEngine = AVAudioEngine()
+    /// mutoon: why the last start failed (see scripts/patch-audio-studio.mjs)
+    var mutoonStartFailure: String?
+    private func mutoonSessionState() -> String {
+        let s = AVAudioSession.sharedInstance()
+        let ins = s.currentRoute.inputs.map { $0.portType.rawValue }.joined(separator: ",")
+        let outs = s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")
+        return " [category \\(s.category.rawValue), input available \\(s.isInputAvailable), other audio \\(s.isOtherAudioPlaying), silence hint \\(s.secondaryAudioShouldBeSilencedHint), in \\(ins), out \\(outs), permission \\(s.recordPermission.rawValue)]"
+    }
+    private func mutoonDescribe(_ error: Error) -> String {
+        let e = error as NSError
+        return "\\(e.localizedDescription) (\\(e.domain) \\(e.code))"
+    }
+`,
+      "audioEngine property",
+    );
+    mgr = swap(
+      mgr,
+      `delegate?.audioStreamManager(self, didFailWithError: "Cannot prepare recording during an active phone call")`,
+      `${why('"Looks like a call: other audio is playing through the earpiece."')}
+            delegate?.audioStreamManager(self, didFailWithError: "Cannot prepare recording during an active phone call")`,
+      "phone call check (prepare)",
+    );
+    mgr = swap(
+      mgr,
+      `delegate?.audioStreamManager(self, didFailWithError: "Cannot start recording during an active phone call")`,
+      `${why('"Looks like a call: other audio is playing through the earpiece."')}
+            delegate?.audioStreamManager(self, didFailWithError: "Cannot start recording during an active phone call")`,
+      "phone call check (start)",
+    );
+    mgr = swap(
+      mgr,
+      `Logger.debug("AudioStreamManager", "Error: Failed to set up audio session with preferred settings: \\(error.localizedDescription)")`,
+      `${why('"Audio session: " + mutoonDescribe(error)')}`,
+      "audio session catch",
+    );
+    mgr = swap(
+      mgr,
+      `Logger.debug("Recording already in progress")`,
+      `${why('"A recording is already running."')}`,
+      "already recording guard",
+    );
+    mgr = swap(
+      mgr,
+      `Logger.debug("Error starting audio engine: \\(error.localizedDescription)")`,
+      `${why('"Audio engine: " + mutoonDescribe(error)')}`,
+      "engine start catch",
+    );
+    mgr = swap(
+      mgr,
+      `    func startRecording(settings: RecordingSettings) -> StartRecordingResult? {\n`,
+      `    func startRecording(settings: RecordingSettings) -> StartRecordingResult? {\n        mutoonStartFailure = nil\n`,
+      "startRecording",
+    );
+    mod = swap(
+      mod,
+      `promise.reject("ERROR", "Failed to start recording.")`,
+      `promise.reject("ERROR", "Failed to start recording. " + (self.streamManager.mutoonStartFailure ?? "No reason given."))`,
+      "start rejection",
+    );
+    writeFileSync(mgrFile, mgr);
+    writeFileSync(modFile, mod);
+    console.log("audio-studio patch: a failed start now says why");
+  }
+}
