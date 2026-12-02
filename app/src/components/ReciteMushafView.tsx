@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import Animated, { FadeIn, FadeInDown, useReducedMotion } from "react-native-reanimated";
 import type { FlatLineRef } from "../types/content";
+import { Symbol } from "../ui/Symbol";
 import { Waveform } from "./ui/Waveform";
 import { makeStyles, useTheme } from "../theme/theme";
 import { fonts } from "../theme/fonts";
@@ -20,9 +21,12 @@ function wordState(
   globalIndex: number,
   activeWordCursor: number,
   hideUpcoming: boolean,
-  mistakeGlobalIndices: Set<number>
+  mistakeGlobalIndices: Set<number>,
+  startWord = 0,
 ): WordState {
   const slipped = mistakeGlobalIndices.has(globalIndex);
+  // Words before where the reciter started were never recited: show them neutral.
+  if (globalIndex < startWord) return hideUpcoming ? "hidden" : "upcoming";
   if (globalIndex < activeWordCursor) return slipped ? "mistake" : "recited";
   if (globalIndex === activeWordCursor) {
     // A wrong attempt at the word being tested: flag it without revealing it.
@@ -44,6 +48,10 @@ interface ReciteMushafViewProps {
   onPressMistake?: (globalWordIndex: number) => void;
   hideUpcoming?: boolean;
   listening?: boolean;
+  /** Start-anywhere sessions: the word the reciter began at (words before it are not recited). */
+  startWord?: number;
+  /** Start-anywhere sessions: true until the engine has found where the reciter is. */
+  finding?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -58,6 +66,8 @@ export function ReciteMushafView({
   onPressMistake,
   hideUpcoming = false,
   listening = false,
+  startWord = 0,
+  finding = false,
   style,
 }: ReciteMushafViewProps) {
   const t = useTheme();
@@ -93,7 +103,9 @@ export function ReciteMushafView({
   const active = lines[activeLineIndex];
   if (!active) return <View style={[s.root, style]} />;
 
-  const previous = [activeLineIndex - 2, activeLineIndex - 1].filter((i) => i >= 0);
+  // Only lines from where the reciter started count as "just finished".
+  const startLineIndex = Math.max(0, lineStarts.findIndex((ls, li) => startWord < ls + lines[li].line.words.length));
+  const previous = [activeLineIndex - 2, activeLineIndex - 1].filter((i) => i >= startLineIndex);
   const nextIndex = activeLineIndex + 1 < lines.length ? activeLineIndex + 1 : null;
 
   /** One line's words, right to left, in the given size. */
@@ -103,7 +115,7 @@ export function ReciteMushafView({
     const hero = size === "hero";
     return ref.line.words.map((word, wi) => {
       const g = start + wi;
-      const state = wordState(g, activeWordCursor, hideUpcoming, mistakeGlobalIndices);
+      const state = wordState(g, activeWordCursor, hideUpcoming, mistakeGlobalIndices, startWord);
       const key = `${ref.line.id}-${wi}`;
       const fontStyle = hero ? s.wordHero : s.wordSmall;
 
@@ -173,6 +185,23 @@ export function ReciteMushafView({
 
   const lineLabel = `Line ${active.globalIndex + 1}${active.sectionTitle ? ` · ${active.sectionTitle}` : ""}`;
 
+  if (finding) {
+    return (
+      <View style={[s.root, style]}>
+        <View style={s.finding} accessibilityLiveRegion="polite">
+          <Symbol name="waveform" size={44} color={t.c.accent} />
+          <Text style={s.findingTitle}>Start reciting anywhere</Text>
+          <Text style={s.findingSub}>
+            {listening
+              ? "Begin at any line. Mutoon finds your place in a few seconds."
+              : "Tap the mic, then begin at any line of the matn."}
+          </Text>
+          {listening ? <Waveform active bars={5} height={18} width={3} color={t.c.accent} /> : null}
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={[s.root, style]}>
       {/* The two lines just finished, small and dimmed, anchored above the active line. */}
@@ -222,6 +251,15 @@ export function ReciteMushafView({
 }
 
 const useStyles = makeStyles((t) => ({
+  finding: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: t.space.sm,
+    paddingHorizontal: t.space.xxl,
+  },
+  findingTitle: { ...t.type.title2, color: t.c.label, textAlign: "center" },
+  findingSub: { ...t.type.body, color: t.c.labelSecondary, textAlign: "center" },
   root: { flex: 1, paddingHorizontal: t.space.lg, direction: "ltr" },
   // Equal flex above and below puts the active line in the upper middle once
   // the screen reserves room for the toolbar at the bottom.

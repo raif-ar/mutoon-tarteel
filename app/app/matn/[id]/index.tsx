@@ -56,6 +56,15 @@ export default function MatnScreen() {
     router.push({ pathname: "/matn/[id]/recite", params: { ...reciteParams(id, from, lastLine) } });
   };
 
+  // The whole matn: start at any line and the engine finds where you are.
+  const reciteAnywhere = () => {
+    haptic.tap();
+    router.push({
+      pathname: "/matn/[id]/recite",
+      params: { ...reciteParams(id, 0, lastLine), anywhere: "1" },
+    });
+  };
+
   const listen = () => {
     const line = Math.min(nextLine, lastLine);
     const section = sections.find((x) => line >= x.from && line <= x.to);
@@ -104,17 +113,32 @@ export default function MatnScreen() {
             <Button
               variant="hero"
               icon="mic.fill"
-              title={midway ? `Continue · line ${nextLine + 1}` : "Start reciting"}
-              onPress={startReciting}
-              disabled={total === 0 || !coverage}
+              title="Recite from anywhere"
+              onPress={reciteAnywhere}
+              disabled={total === 0}
+              accessibilityLabel="Recite from anywhere. Start at any line; Mutoon finds your place."
             />
-            <Button
-              variant="heroTinted"
-              icon="headphones"
-              title="Listen"
-              onPress={listen}
-              disabled={total === 0 || !coverage}
-            />
+            <View style={s.actionRow}>
+              <Button
+                variant="heroTinted"
+                size="medium"
+                icon="arrow.right"
+                title={midway ? `Line ${nextLine + 1}` : "Line 1"}
+                accessibilityLabel={midway ? `Continue from line ${nextLine + 1}` : "Start from line 1"}
+                onPress={startReciting}
+                disabled={total === 0 || !coverage}
+                style={s.half}
+              />
+              <Button
+                variant="heroTinted"
+                size="medium"
+                icon="headphones"
+                title="Listen"
+                onPress={listen}
+                disabled={total === 0 || !coverage}
+                style={s.half}
+              />
+            </View>
           </View>
         </Hero>
 
@@ -197,6 +221,8 @@ const useStyles = makeStyles((t) => ({
     fontVariant: ["tabular-nums"],
   },
   actions: { gap: t.space.xs, marginTop: t.space.xs },
+  actionRow: { flexDirection: "row", gap: t.space.xs },
+  half: { flex: 1 },
   sectionGap: { marginTop: t.space.xl },
   state: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
   count: { ...t.type.caption2, fontWeight: t.weight.semibold, fontVariant: ["tabular-nums"] },

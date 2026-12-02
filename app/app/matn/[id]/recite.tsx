@@ -82,10 +82,13 @@ export default function ReciteScreen() {
     start?: string;
     end?: string;
     lines?: string;
+    /** "1": the whole matn, and the engine finds where the reciter starts. */
+    anywhere?: string;
     /** Dev builds and the simulator only: "clean" or "slip" replays a bundled test clip instead of the microphone. */
     replay?: string;
   }>();
   const { id } = params;
+  const anywhere = params.anywhere === "1";
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -123,6 +126,9 @@ export default function ReciteScreen() {
   const finishing = useRef(false);
 
   const wordCursor = state?.wordCursor ?? 0;
+  const startWord = state?.startWord ?? (anywhere ? -1 : 0);
+  // Start anywhere: nothing to show until the engine has found the reciter's place.
+  const finding = anywhere && startWord < 0;
   const lineIndex = state?.lineIndex ?? 0;
   const mistakes = state?.mistakes ?? NO_SLIPS;
   const listening = state?.isListening ?? false;
@@ -178,7 +184,7 @@ export default function ReciteScreen() {
       engine.current = eng;
       reciteLog.session("build", getReciteBuildFingerprint());
       reciteLog.session("screen", { matnId: id, mode: plan.mode, totalWords, lineCount: sessionLines.length });
-      eng.loadSession(sessionLines);
+      eng.loadSession(sessionLines, { startAnywhere: anywhere });
       unsub = eng.subscribe(setState);
     })();
 
@@ -381,7 +387,7 @@ export default function ReciteScreen() {
             {plan.mode === "practice" ? "Practice slips" : matnItem.title}
           </Text>
           <Text style={styles.headerSub}>
-            Line {currentLineNum} of {matnLineCount}
+            {finding ? "Finding your place" : `Line ${currentLineNum} of ${matnLineCount}`}
           </Text>
         </View>
         <View style={styles.onDeviceChip} accessible accessibilityLabel="Listening runs on this phone">
@@ -440,6 +446,8 @@ export default function ReciteScreen() {
         onPressMistake={(g) => setOpenSlip(mistakes.find((m) => m.globalWordIndex === g) ?? null)}
         hideUpcoming={hideUpcoming}
         listening={listening}
+        startWord={Math.max(0, startWord)}
+        finding={finding}
         style={[styles.mushaf, { paddingBottom: overToolbar }]}
       />
 
@@ -518,7 +526,7 @@ export default function ReciteScreen() {
         accuracyPct={accuracyPct}
         inputLevel={state?.inputLevel ?? 0}
         lowInput={state?.lowInput ?? false}
-        canFinish={wordCursor > 0}
+        canFinish={wordCursor > Math.max(0, startWord)}
         onToggleListen={() => void toggleListen()}
         onToggleHideText={() => setHideUpcoming((h) => !h)}
         onPeek={handlePeek}
