@@ -8,7 +8,7 @@ import { useTheme } from "../../src/theme/theme";
 export default function TabsLayout() {
   const t = useTheme();
   return (
-    <NativeTabs tintColor={t.c.accent}>
+    <NativeTabs tintColor={t.c.accent} minimizeBehavior="onScrollDown">
       <NativeTabs.Trigger name="today">
         <NativeTabs.Trigger.Icon sf={{ default: "sun.max", selected: "sun.max.fill" }} />
         <NativeTabs.Trigger.Label>Today</NativeTabs.Trigger.Label>
