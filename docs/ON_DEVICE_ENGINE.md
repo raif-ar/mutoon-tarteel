@@ -106,10 +106,11 @@ reciter (the aligner does not follow a reciter back over committed words, so goi
 lines is left unclaimed and must not count) explains it at least 0.12 per symbol worse. Going back to repeat a line lands near the reciter and
 is never flagged. Short strays (two words or less) are missed, and so is a stray from more than 48 words back being told
 apart from going back that far. Phrases are looked at in pieces of 36 symbols, so stop stays cheap.
-It runs after `stopListening` returns.
+It runs at stop, before the final state is sent.
 
-For now strays are only logged (`listen.strays`) and saved in the recording sidecar; they are not slips on
-screen. Gate: no false flags (including going back four lines), 3 of 3 planted lines flagged. Raif's session of
+A stray turns the word the reciter should have said next red (kind "wrong"), with what they said
+instead as "heard" (Raif's call, 2026-12-02). It is also logged (`listen.strays`) and saved in the
+recording sidecar. Strays are found at stop, so these words go red when the mic turns off. Gate: no false flags (including going back four lines), 3 of 3 planted lines flagged. Raif's session of
 2026-12-02: 2 flagged, both real (من الحروف واجب after عند الباء; واحذر لدى واو, a later line, after
 إدغاما), and 2 real ones missed (بمثلها أتى for بستة أتت; عند الفاضل).
 
