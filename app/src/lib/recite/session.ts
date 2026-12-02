@@ -117,9 +117,12 @@ export function summarizeSession(
 ): SessionSummary {
   const words = flattenSessionWords(plan.lines);
   const cursor = Math.min(finalState.wordCursor, words.length);
+  // With start-anywhere, words before the place the reciter started were not recited; if the
+  // place was never found, nothing was.
+  const start = finalState.startWord < 0 ? cursor : Math.min(finalState.startWord, cursor);
   // A slip can sit on the word at the cursor (a wrong attempt the reciter stopped on).
-  const kept = finalState.mistakes.filter((m) => m.globalWordIndex <= cursor && m.globalWordIndex < words.length);
-  const judged = cursor + (kept.some((m) => m.globalWordIndex === cursor) ? 1 : 0);
+  const kept = finalState.mistakes.filter((m) => m.globalWordIndex >= start && m.globalWordIndex <= cursor && m.globalWordIndex < words.length);
+  const judged = cursor - start + (kept.some((m) => m.globalWordIndex === cursor) ? 1 : 0);
   const slips = kept.map((m) => toSessionSlip(m, plan.lines));
   const accuracy = judged > 0 ? Math.max(0, Math.min(100, ((judged - slips.length) / judged) * 100)) : 100;
 
@@ -128,8 +131,11 @@ export function summarizeSession(
   let seen = 0;
   for (let li = 0; li < plan.lines.length; li++) {
     const line = plan.lines[li];
+    const lineStart = seen;
     seen += line.line.words.length;
     if (seen > cursor) break;
+    // Lines before the start, and one the reciter came into halfway, were not recited whole.
+    if (lineStart < start) continue;
     const lineSlips = kept.filter((m) => m.lineIndex === li);
     // The cursor moves past a line the reciter left out (its words come back as skipped):
     // that line was not recited.

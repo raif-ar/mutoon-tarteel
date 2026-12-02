@@ -59,6 +59,11 @@ export interface AlignerOptions {
   settleFrames?: number;
   /** Only show and judge words with clearly heard words around them (see `release`). Off only for measurements. */
   requireEvidence?: boolean;
+  /**
+   * The reciter may start anywhere in the session: nothing is shown or judged until `locate` finds
+   * where, from the sounds heard so far. Off: the reciter starts at word 0.
+   */
+  findStart?: boolean;
 }
 
 export interface AlignerUpdate {
@@ -68,6 +73,11 @@ export interface AlignerUpdate {
   committed: number;
   /** Verdicts committed by this call. */
   verdicts: WordVerdict[];
+  /**
+   * With `findStart`: the word the reciter started at, -1 while it is still being looked for.
+   * Without it: 0.
+   */
+  startWord: number;
 }
 
 const LENGTH_FOLD: Record<string, string> = { "ا": "َ", "ۥ": "ُ", "ۦ": "ِ" };
@@ -132,6 +142,7 @@ const DEFAULTS: Required<AlignerOptions> = {
   holdback: 6,
   settleFrames: 30,
   requireEvidence: true,
+  findStart: false,
 };
 const MAX_HEARD = 260;
 /** Already-judged words kept behind the committed point, so going back over them is recognised. */
@@ -159,6 +170,19 @@ const TRUST_WORDS = 4;
 /** This many heard sounds waiting with no word released means the reciter is no longer being followed. */
 const LOST_SYMBOLS = 48;
 const INF = 1e9;
+/** Start-anywhere search (`findStart`): the most recent heard symbols compared against the session. */
+const LOCATE_SYMBOLS = 36;
+/** Not before this many symbols, with this many consonants (about two words). */
+const LOCATE_MIN_SYMBOLS = 14;
+const LOCATE_MIN_CONSONANTS = 7;
+/** A match must cost at most this per heard symbol... */
+const LOCATE_MAX_COST = 0.22;
+/** ...and beat every other place (more than this many words away) by this much per symbol. */
+const LOCATE_MARGIN = 0.12;
+const LOCATE_SAME_PLACE = 3;
+/** Heard tokens kept while looking, and replayed into the alignment once found. */
+const LOCATE_KEEP_TOKENS = 80;
+const LOCATE_REPLAY_TOKENS = 40;
 
 /** One word of the commit batch, before the skip-run pass decides the soft ones. */
 interface Draft {
@@ -208,6 +232,100 @@ export class PhonemeAligner {
   constructor(wordPhonemes: string[], options: AlignerOptions = {}) {
     this.skels = wordPhonemes.map(skeleton);
     this.opts = { ...DEFAULTS, ...options };
+    this.startWord = this.opts.findStart ? -1 : 0;
+  }
+
+  /** The word the reciter started at (-1 while `findStart` is still looking). */
+  private startWord: number;
+  /** With `findStart`, everything heard while looking (replayed into the alignment once found). */
+  private searching: HeardPhoneme[] = [];
+
+  private update(verdicts: WordVerdict[] = []): AlignerUpdate {
+    return { cursor: this.cursor, committed: this.committed, verdicts, startWord: this.startWord };
+  }
+
+  /**
+   * Find where in the session the recent sounds were recited. Semi-global alignment of the last
+   * LOCATE_SYMBOLS heard skeleton symbols against the whole session, starting at any word start.
+   * Returns the start word only when the match is close and clearly better than any other place
+   * (mutoon repeat phrases, and other speech can match a little anywhere in a long text).
+   */
+  private locate(): number {
+    const heard: string[] = [];
+    let last = "";
+    for (const t of this.searching) {
+      for (const ch of t.p) {
+        const c = fold(ch);
+        if (!c || c === last) continue;
+        last = c;
+        heard.push(c);
+      }
+    }
+    const h = heard.slice(-LOCATE_SYMBOLS);
+    const m = h.length;
+    if (m < LOCATE_MIN_SYMBOLS || h.filter((c) => !isVowel(c)).length < LOCATE_MIN_CONSONANTS) return -1;
+    let ref = "";
+    const wordAt: number[] = []; // word index of each ref offset
+    const isStart: boolean[] = [];
+    this.skels.forEach((sk, w) => {
+      for (let k = 0; k < sk.length; k++) { wordAt.push(w); isStart.push(k === 0); }
+      ref += sk;
+    });
+    const N = ref.length;
+    // D[i]: best cost of explaining h[0..j) ending at ref offset i, and where (word) that path began.
+    let prev = new Float64Array(N + 1).fill(INF);
+    let prevFrom = new Int32Array(N + 1).fill(-1);
+    for (let i = 0; i < N; i++) if (isStart[i]) { prev[i] = 0; prevFrom[i] = wordAt[i]; }
+    // A path may also start right after the last word (nothing): not useful, left out.
+    for (let j = 1; j <= m; j++) {
+      const cur = new Float64Array(N + 1).fill(INF);
+      const curFrom = new Int32Array(N + 1).fill(-1);
+      const hc = h[j - 1];
+      for (let i = 0; i <= N; i++) {
+        // extra heard sound
+        let best = prev[i] + insCost(hc);
+        let from = prevFrom[i];
+        if (i > 0) {
+          const sub = prev[i - 1] + subCost(ref[i - 1], hc);
+          if (sub < best) { best = sub; from = prevFrom[i - 1]; }
+          const del = cur[i - 1] + delCost(ref[i - 1]);
+          if (del < best) { best = del; from = curFrom[i - 1]; }
+        }
+        cur[i] = best;
+        curFrom[i] = from;
+      }
+      prev = cur;
+      prevFrom = curFrom;
+    }
+    // Best end per start word; then best and runner-up from different places.
+    const bestOf = new Map<number, number>();
+    for (let i = 0; i <= N; i++) {
+      const f = prevFrom[i];
+      if (f < 0 || prev[i] >= INF) continue;
+      if (!bestOf.has(f) || prev[i] < bestOf.get(f)!) bestOf.set(f, prev[i]);
+    }
+    let bestWord = -1;
+    let bestCost = INF;
+    for (const [w, c] of bestOf) if (c < bestCost) { bestCost = c; bestWord = w; }
+    if (bestWord < 0 || bestCost / m > LOCATE_MAX_COST) return -1;
+    let second = INF;
+    for (const [w, c] of bestOf) if (Math.abs(w - bestWord) > LOCATE_SAME_PLACE && c < second) second = c;
+    if (second - bestCost < LOCATE_MARGIN * m) return -1;
+    return bestWord;
+  }
+
+  /** The reciter starts at `word`: align from there, replaying what was heard while looking. */
+  private startAt(word: number, nowFrame: number): AlignerUpdate {
+    const tokens = this.searching;
+    this.searching = [];
+    this.startWord = word;
+    this.resetTo(word);
+    this.lastFrame = 0;
+    this.prevFrame = -1;
+    // Sounds before the reciter reached this place (an opening phrase, a false start) are left out:
+    // replay from the first phoneme whose sound belongs to the match.
+    const keep = tokens.slice(Math.max(0, tokens.length - LOCATE_REPLAY_TOKENS));
+    return this.push(keep, nowFrame);
   }
 
   get totalWords(): number {
@@ -216,6 +334,8 @@ export class PhonemeAligner {
 
   /** Restart alignment at `wordIndex` (rewind / retry). Verdicts before it stand. */
   resetTo(wordIndex: number): void {
+    // Still looking for the start: begin the search afresh (the listener's clock restarts too).
+    this.searching = [];
     const w = Math.max(0, Math.min(this.skels.length, wordIndex));
     this.committed = w;
     this.cursor = w;
@@ -235,6 +355,13 @@ export class PhonemeAligner {
 
   /** Feed newly decoded phonemes. `nowFrame` is the listener clock (defaults to the last phoneme). */
   push(tokens: HeardPhoneme[], nowFrame?: number): AlignerUpdate {
+    if (this.startWord < 0) {
+      for (const t of tokens) this.searching.push(t);
+      if (this.searching.length > LOCATE_KEEP_TOKENS) this.searching.splice(0, this.searching.length - LOCATE_KEEP_TOKENS);
+      if (tokens.length === 0) return this.update();
+      const word = this.locate();
+      return word < 0 ? this.update() : this.startAt(word, nowFrame ?? tokens[tokens.length - 1].end);
+    }
     for (const t of tokens) {
       for (const ch of t.p) {
         const c = fold(ch);
@@ -248,7 +375,7 @@ export class PhonemeAligner {
     const settle = now - this.lastFrame >= this.opts.settleFrames;
     if (settle) this.lastSym = ""; // after a pause the same sound may legitimately repeat
     if (!settle && this.heard.length === this.alignedAt) {
-      return { cursor: this.cursor, committed: this.committed, verdicts: [] };
+      return this.update();
     }
     return this.align(now, settle ? "settle" : "live");
   }
@@ -263,6 +390,7 @@ export class PhonemeAligner {
       committed: this.committed, cursor: this.cursor, heard: this.heard.slice(), lastSym: this.lastSym,
       lastFrame: this.lastFrame, alignedAt: this.alignedAt, first: this.first, slipped: new Set(this.slipped),
       prevFrame: this.prevFrame, softTail: this.softTail.slice(), inSkipRun: this.inSkipRun, recent: this.recent.slice(),
+      startWord: this.startWord, searching: this.searching.slice(),
     };
     const debug = this.debug;
     this.debug = null;
@@ -276,6 +404,7 @@ export class PhonemeAligner {
 
   /** Recording stopped: commit everything the alignment front has reached. */
   finish(nowFrame?: number): AlignerUpdate {
+    if (this.startWord < 0) return this.update();
     return this.align(nowFrame ?? this.lastFrame, "final");
   }
 
@@ -291,7 +420,7 @@ export class PhonemeAligner {
     const verdicts: WordVerdict[] = [];
     this.alignedAt = this.heard.length;
     if (this.committed >= this.skels.length || this.heard.length === 0) {
-      return { cursor: this.cursor, committed: this.committed, verdicts };
+      return this.update(verdicts);
     }
     if (this.heard.length > MAX_HEARD) {
       this.heard.splice(0, this.heard.length - MAX_HEARD);
@@ -812,7 +941,7 @@ export class PhonemeAligner {
       this.committed += commitCount;
     }
     this.alignedAt = h.length;
-    return { cursor: this.cursor, committed: this.committed, verdicts };
+    return this.update(verdicts);
   }
 }
 
