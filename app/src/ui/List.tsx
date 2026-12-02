@@ -99,7 +99,7 @@ export function ListRow({
           {title}
         </Text>
         {subtitle ? (
-          <Text style={[s.subtitle, rtl && s.subtitleRtl]} numberOfLines={2}>
+          <Text style={[s.subtitle, rtl && s.subtitleRtl]}>
             {subtitle}
           </Text>
         ) : null}

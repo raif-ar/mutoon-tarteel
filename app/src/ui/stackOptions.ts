@@ -30,3 +30,30 @@ export function stackOptions(t: Theme): Options {
 export function detailOptions(title: string): Options {
   return { title, headerLargeTitle: false };
 }
+
+/**
+ * The Settings button every tab shows in its navigation bar: a native bar
+ * button (SF Symbol gear), so it has the system's size, glass and hit area.
+ */
+export function settingsHeaderItem(open: () => void): Options {
+  return {
+    unstable_headerRightItems: () => [
+      {
+        type: "button",
+        label: "Settings",
+        icon: { type: "sfSymbol", name: "gearshape" },
+        accessibilityLabel: "Settings",
+        onPress: open,
+      },
+    ],
+  };
+}
+
+/** A native "Done" bar button that closes a sheet. */
+export function doneHeaderItem(close: () => void): Options {
+  return {
+    unstable_headerRightItems: () => [
+      { type: "button", label: "Done", variant: "done", onPress: close },
+    ],
+  };
+}

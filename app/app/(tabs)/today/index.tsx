@@ -22,6 +22,7 @@ import {
 } from "../../../src/lib/stats/progressStats";
 import { haptic } from "../../../src/theme/haptics";
 import { makeStyles, useTheme } from "../../../src/theme/theme";
+import { settingsHeaderItem } from "../../../src/ui/stackOptions";
 import {
   ArabicLine,
   Button,
@@ -132,32 +133,16 @@ export default function TodayScreen() {
     return ref ? { text: ref.line.text_ar, section: section?.title_ar ?? "" } : null;
   }, [next, startLine]);
 
-  const greeting = (() => {
-    const h = new Date().getHours();
-    return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-  })();
 
   return (
     <>
       <Stack.Screen
         options={{
           title: "Today",
-          headerRight: () => (
-            <Pressable
-              onPress={() => router.push("/settings")}
-              style={({ pressed }) => [s.gear, pressed && s.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Settings"
-              hitSlop={4}
-            >
-              <Symbol name="gearshape" size={22} color={t.c.accentText} />
-            </Pressable>
-          ),
+          ...settingsHeaderItem(() => router.push("/settings")),
         }}
       />
       <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={s.content}>
-        <Text style={s.greeting}>{greeting}</Text>
-
         {next && portion ? (
           <Hero>
             <Text style={s.kicker}>
@@ -248,13 +233,6 @@ export default function TodayScreen() {
 const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.c.bg },
   content: { paddingBottom: t.space.xxxl * 2 },
-  greeting: {
-    ...t.type.subhead,
-    color: t.c.labelSecondary,
-    marginHorizontal: t.space.lg,
-    marginBottom: t.space.sm,
-  },
-  gear: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   pressed: { opacity: 0.5 },
   kicker: { ...t.type.footnote, fontWeight: t.weight.semibold, color: t.c.gold },
   heroMeta: { ...t.type.footnote, color: t.c.onHeroSecondary, textAlign: "center" },

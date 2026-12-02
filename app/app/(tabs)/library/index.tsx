@@ -6,6 +6,7 @@ import { toMatnListItem, type MatnCategory } from "../../../src/lib/content/matn
 import { getMatnProgressMap } from "../../../src/lib/db/database";
 import { makeStyles, useTheme } from "../../../src/theme/theme";
 import { MatnCover, Symbol, type CoverKind } from "../../../src/ui";
+import { settingsHeaderItem } from "../../../src/ui/stackOptions";
 
 const SUBJECTS: MatnCategory[] = ["Tajweed", "Aqeedah", "Hadith"];
 
@@ -46,6 +47,7 @@ export default function LibraryScreen() {
       <Stack.Screen
         options={{
           title: "Library",
+          ...settingsHeaderItem(() => router.push("/settings")),
           headerSearchBarOptions: {
             placeholder: "Search the mutoon",
             onChangeText: (e) => setQuery(e.nativeEvent.text),

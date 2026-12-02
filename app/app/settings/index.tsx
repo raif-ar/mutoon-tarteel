@@ -230,7 +230,7 @@ export default function SettingsScreen() {
               <ListRow
                 key="recordings"
                 title="Keep my recitations on this phone"
-                subtitle="Saves the audio of each session here, to help improve listening. Never uploaded."
+                subtitle="Keeps the audio of each session on this phone, to help improve listening. It is never uploaded."
                 accessory={
                   <Switch
                     value={saveRecordings}

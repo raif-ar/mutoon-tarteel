@@ -5,6 +5,7 @@ import { WeekRow } from "../../../src/components/ui/WeekRow";
 import { listMatns } from "../../../src/lib/content/loader";
 import { toMatnListItem } from "../../../src/lib/content/matnMeta";
 import { loadProgressStats, type ProgressStats } from "../../../src/lib/stats/progressStats";
+import { settingsHeaderItem } from "../../../src/ui/stackOptions";
 import { makeStyles, useTheme, type Theme } from "../../../src/theme/theme";
 import { Hero, ListRow, ListSection, MatnCover, Rings } from "../../../src/ui";
 
@@ -48,7 +49,9 @@ export default function ProgressScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Progress" }} />
+      <Stack.Screen
+        options={{ title: "Progress", ...settingsHeaderItem(() => router.push("/settings")) }}
+      />
       <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={s.content}>
         {stats ? (
           <>
