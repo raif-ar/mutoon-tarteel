@@ -38,7 +38,8 @@ const ts = require("typescript");
 const outDir = mkdtempSync(join(tmpdir(), "recite-gate-"));
 /** Transpile one app file (and its relative imports) to ESM in a temp dir and import it. */
 function emitTs(rel) {
-  const src = readFileSync(join(appDir, rel), "utf8");
+  // RECITE_SRC: judge with the recite code of another checkout (an app/ folder), to compare two versions.
+  const src = readFileSync(join(process.env.RECITE_SRC ?? appDir, rel), "utf8");
   let js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   js = js.replace(/from "(\.\.?\/[^"]+)"/g, (_, spec) => {
     const dep = join(dirname(rel), spec) + ".ts";
@@ -55,6 +56,8 @@ const { PhonemeAligner, heardToArabic, fold } = await loadTs("src/lib/recite/pho
 const { makeGopVocab, bestPenalty } = await loadTs("src/lib/recite/gop.ts");
 /** A slip stands only when the expected word scores this badly in the listener's raw frames (nats per sound). */
 const GOP_MAX = flagVal("gop", 1.8);
+/** A word that passed the rules with a consonant heard as another goes red above this (0 = check off). */
+const SUSPECT_MIN = flagVal("suspect", 2.1);
 const { createListener } = await loadTs("src/lib/recite/listener/listener.ts");
 
 // ---- the listener: the app's own listener code on onnxruntime-node ----
@@ -103,6 +106,7 @@ async function hear(wav) {
   const gv = makeGopVocab(listener.symbols, fold);
   tokens.verify = (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv) > GOP_MAX;
   tokens.penalty = (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv);
+  tokens.suspect = SUSPECT_MIN > 0 ? (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv) > SUSPECT_MIN : null;
   return { tokens, frames: Math.ceil((samples.length / 16000) * 1000 / FRAME_MS) };
 }
 
@@ -114,7 +118,7 @@ const lineById = Object.fromEntries(lines.map((l) => [l.id, l]));
 function runSession(tokens, frames, lineIds, opts = {}) {
   const words = [], phon = [];
   for (const id of lineIds) { const l = lineById[id]; const ph = lineWordPhonemes(l.words); l.words.forEach((w, i) => { words.push({ w, line: id }); phon.push(ph[i]); }); }
-  const al = new PhonemeAligner(phon, { ...(THRESHOLD ? { threshold: THRESHOLD } : {}), ...(flags.has("--no-evidence") ? { requireEvidence: false } : {}), ...(tokens.verify && !flags.has("--no-gop") ? { verifySlip: tokens.verify } : {}), ...opts });
+  const al = new PhonemeAligner(phon, { ...(THRESHOLD ? { threshold: THRESHOLD } : {}), ...(flags.has("--no-evidence") ? { requireEvidence: false } : {}), ...(tokens.verify && !flags.has("--no-gop") ? { verifySlip: tokens.verify, suspectSlip: tokens.suspect } : {}), ...opts });
   if (process.env.DEBUG_ALIGN) al.debug = (d) => { if (d.mode !== "live") console.log("   ", JSON.stringify(d)); };
   const verdicts = [];
   /** Frame at which each word was first shown as recited (the on-screen cursor passed it). */
@@ -178,7 +182,7 @@ const isV = (c) => "\u064e\u064f\u0650".includes(c);
 async function pass(wav, skip) {
   const h = await hear(wav);
   const ev = new Map();
-  const al = new PhonemeAligner(phon, { findStart: true, verifySlip: h.tokens.verify });
+  const al = new PhonemeAligner(phon, { findStart: true, verifySlip: h.tokens.verify, suspectSlip: h.tokens.suspect });
   al.debug = (d) => { for (let k = 0; k < d.commitCount; k++) { const w = d.words[k]; if (w) ev.set(w.index, w); } };
   let k = 0; const verdicts = [];
   for (const p of h.tokens.pushes) { const u = al.push(h.tokens.slice(k, p.n), p.now); k = p.n; verdicts.push(...u.verdicts); }
@@ -189,7 +193,9 @@ async function pass(wav, skip) {
     const e = ev.get(v.index);
     const from = e?.winStart ?? Math.max(0, v.startFrame - 3), to = e?.winEnd ?? v.endFrame + 3;
     const pen = v.startFrame >= 0 && to >= from ? h.tokens.penalty(al.skels[v.index], from, to) : NaN;
-    rows.set(v.index, { i: v.index, ok: v.ok, err: v.err, consBad: v.consBad, cons: v.cons, heard: v.heard, pen });
+    const prev = rows.get(v.index);
+    // A word said wrong and then said again right (the reciter went back) counts as caught: it was red.
+    rows.set(v.index, { i: v.index, ok: v.ok, err: v.err, consBad: v.consBad, cons: v.cons, heard: v.heard, pen, wasRed: !v.ok || prev?.wasRed === true, first: prev?.first ?? { ok: v.ok, heard: v.heard } });
   }
   return rows;
 }
@@ -200,8 +206,8 @@ console.log("\nMarked words (said wrong on purpose)       wrong pass  |  clean p
 let caught = 0;
 for (const [i, said] of [...marked].sort((a, b) => a[0] - b[0])) {
   const w = wrong.get(i);
-  if (w && !w.ok) caught++;
-  console.log(`${i} ${words[i]} -> ${said}\n    wrong: ${fmt(w)}\n    clean: ${fmt(clean.get(i))}`);
+  if (w && w.wasRed) caught++;
+  console.log(`${i} ${words[i]} -> ${said}\n    wrong: ${w && w.ok && w.wasRed ? `red first (heard ${heardToArabic(w.first.heard)}), then said again: ` : ""}${fmt(w)}\n    clean: ${fmt(clean.get(i))}`);
 }
 const cleanReds = [...clean.values()].filter((r) => !r.ok);
 const otherReds = [...wrong.values()].filter((r) => !r.ok && !marked.has(r.i));
@@ -216,5 +222,10 @@ for (const [name, f] of Object.entries(scores)) {
   const hit = [...marked.keys()].filter((i) => wrong.has(i) && f(wrong.get(i)) > worstClean).length;
   const extra = unmarked.filter((r) => f(r) > worstClean).length;
   console.log(`   ${name}: line ${worstClean.toFixed(2)} catches ${hit}/${marked.size} marked, ${extra} unmarked words of the wrong pass`);
+}
+const listAt = Number(arg("list") || 0);
+if (listAt > 0) {
+  console.log(`\nWords with a raw-score penalty of ${listAt} or more:`);
+  for (const [name, rows] of [["clean", clean], ["wrong", wrong]]) for (const r of [...rows.values()].sort((x, y) => x.i - y.i)) if (r.pen >= listAt) console.log(`   ${name} ${r.i} ${words[r.i]}${name === "wrong" && marked.has(r.i) ? " (marked)" : ""} ${fmt(r)}`);
 }
 await backend.release();

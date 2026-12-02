@@ -28,7 +28,9 @@ const STUCK_HINT_MS = 8000;
 const REWIND_LINES = 2;
 /** Mic level below this for LOW_INPUT_AFTER_MS means the mic is too far or too quiet. */
 const LOW_INPUT_RMS = 0.01;
-const LOW_INPUT_AFTER_MS = 3000;
+const LOW_INPUT_AFTER_MS = 15000;
+/** Quiet for this long is a pause: the "stuck" hint waits for sound (was the low-input time, 3 s). */
+const QUIET_AFTER_MS = 3000;
 const EMIT_DEBOUNCE_MS = 50;
 const TICK_MS = 500;
 const HEARD_LOG_EVERY_MS = 4000;
@@ -39,6 +41,13 @@ const HEARD_LOG_EVERY_MS = 4000;
  * gate score 4.9 and 6.5.
  */
 const GOP_MAX = 1.8;
+/**
+ * A word that passed the slip rules but had a consonant heard as a different one goes red when the
+ * expected word scores worse than this in the raw frames. On Raif's scripted pair (2026-12-02: one
+ * clean pass, one with 13 planned close mistakes) the rules alone caught 3 of 13; with this, see
+ * docs/ON_DEVICE_ENGINE.md for the count and the false reds it costs.
+ */
+const SUSPECT_MIN = 2.1;
 
 export interface ReciteEngineDeps {
   /** Audio source (the microphone by default; a file source in dev). */
@@ -70,6 +79,10 @@ export class ReciteEngine {
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private lastAdvanceMs = 0;
   private lastLoudMs = 0;
+  /** Furthest word read before the reciter last went back with the button (see state.readThrough). */
+  private readFloor = 0;
+  /** Slips on words the reciter went back over with the button: recited again, they are judged again. */
+  private redo = new Set<number>();
   private smoothedRms = 0;
   /** Phonemes heard since the last "heard" log line, and when that line was written. */
   private heardSinceLog = "";
@@ -103,6 +116,8 @@ export class ReciteEngine {
     inputLevel: 0,
     lowInput: false,
     startWord: 0,
+    readThrough: 0,
+    positionWord: 0,
   };
 
   constructor(deps: ReciteEngineDeps = {}) {
@@ -131,11 +146,23 @@ export class ReciteEngine {
         if (penalty <= GOP_MAX) reciteLog.listen("cleared", { skeleton, penalty: Number(penalty.toFixed(2)) });
         return penalty > GOP_MAX;
       },
+      suspectSlip: (skeleton, from, to) => {
+        const listener = this.listener;
+        if (!listener) return false;
+        this.gopVocab ??= makeGopVocab(listener.symbols, fold);
+        const penalty = bestPenalty(listener.logProbs(from, to), skeleton, this.gopVocab);
+        if (penalty > SUSPECT_MIN) reciteLog.listen("caught", { skeleton, penalty: Number(penalty.toFixed(2)) });
+        return penalty > SUSPECT_MIN;
+      },
     });
+    this.readFloor = 0;
+    this.redo = new Set();
     this.state = {
       ...this.state,
       startWord: options.startAnywhere ? -1 : 0,
       wordCursor: 0,
+      readThrough: 0,
+      positionWord: 0,
       totalWords: this.words.length,
       lineIndex: 0,
       wordIndex: 0,
@@ -312,11 +339,14 @@ export class ReciteEngine {
     const target = this.words.findIndex((w) => w.lineIndex === line);
     await this.chain;
     this.aligner.resetTo(target);
+    // What was read stays read: the words from here to the furthest one keep their place on the
+    // page and their slips. Reciting a slipped word again gives it a new verdict (see apply).
+    this.readFloor = Math.max(this.readFloor, this.state.readThrough);
+    this.redo = new Set(this.state.mistakes.filter((m) => m.globalWordIndex >= target).map((m) => m.globalWordIndex));
     this.state = {
       ...this.state,
       wordCursor: target,
       ...this.position(target),
-      mistakes: this.state.mistakes.filter((m) => m.globalWordIndex < target),
       stuckHint: false,
     };
     this.lastAdvanceMs = Date.now();
@@ -406,12 +436,14 @@ export class ReciteEngine {
 
   private apply(update: AlignerUpdate): void {
     this.recording?.addVerdicts(update.verdicts);
-    for (const v of update.verdicts) this.runSpans.push({ index: v.index, startFrame: v.startFrame, endFrame: v.endFrame });
+    // A retaken word is not where the reciter moved on from: the place for "words from elsewhere"
+    // stays the furthest judged word, or the rest of the repeat would look like another place.
+    for (const v of update.verdicts) if (!v.redo) this.runSpans.push({ index: v.index, startFrame: v.startFrame, endFrame: v.endFrame });
     if (this.listenStartMs > 0) {
       for (const v of update.verdicts) {
         const shown = this.shownAtMs.get(v.index);
         // From the end of the word's last sound to the moment it lit up, as the reciter saw it.
-        if (shown !== undefined && v.endFrame >= 0) this.perf.lit.push(shown - (v.endFrame + 1) * LISTENER_FRAME_MS);
+        if (shown !== undefined && v.endFrame >= 0 && !v.redo) this.perf.lit.push(shown - (v.endFrame + 1) * LISTENER_FRAME_MS);
       }
     }
     if (update.verdicts.length > 0) {
@@ -420,6 +452,13 @@ export class ReciteEngine {
     }
     let { mistakes } = this.state;
     for (const v of update.verdicts) {
+      // A slipped word recited again: right this time takes the slip back (the reciter went back on
+      // their own and said it clearly, or went back with the button and it passed); wrong again keeps it.
+      if (v.ok && (v.redo || this.redo.has(v.index)) && mistakes.some((m) => m.globalWordIndex === v.index)) {
+        mistakes = mistakes.filter((m) => m.globalWordIndex !== v.index);
+        reciteLog.listen("retaken", { word: v.index });
+      }
+      this.redo.delete(v.index);
       if (v.ok || mistakes.some((m) => m.globalWordIndex === v.index)) continue;
       const w = this.words[v.index];
       if (!w) continue;
@@ -442,7 +481,10 @@ export class ReciteEngine {
       this.emitNow();
     }
     const cursor = Math.max(this.state.wordCursor, update.cursor);
-    if (cursor === this.state.wordCursor && mistakes === this.state.mistakes) return;
+    // The reciter went back over earlier lines on their own: the highlight follows them there.
+    const positionWord = Math.min(cursor, Math.max(Math.max(0, this.state.startWord), update.position));
+    if (positionWord !== this.state.positionWord && positionWord < cursor) reciteLog.cursor("back", { word: positionWord, cursor });
+    if (cursor === this.state.wordCursor && mistakes === this.state.mistakes && positionWord === this.state.positionWord) return;
     const advanced = cursor !== this.state.wordCursor;
     if (advanced) {
       this.lastAdvanceMs = Date.now();
@@ -455,6 +497,7 @@ export class ReciteEngine {
       ...this.state,
       wordCursor: cursor,
       ...this.position(cursor),
+      positionWord,
       mistakes,
       stuckHint: advanced ? false : this.state.stuckHint,
     };
@@ -468,7 +511,8 @@ export class ReciteEngine {
     const now = Date.now();
     const lowInput = now - this.lastLoudMs >= LOW_INPUT_AFTER_MS;
     // Only when the reciter is audible: silence is a pause, not being stuck.
-    const stuckHint = !this.isComplete && !lowInput && now - this.lastAdvanceMs >= STUCK_HINT_MS;
+    const quiet = now - this.lastLoudMs >= QUIET_AFTER_MS;
+    const stuckHint = !this.isComplete && !quiet && now - this.lastAdvanceMs >= STUCK_HINT_MS;
     const inputLevel = this.smoothedRms;
     if (now - this.heardLoggedMs >= HEARD_LOG_EVERY_MS) {
       // The raw sounds, also when no word moved: shows what the listener made of talk or noise.
@@ -493,10 +537,12 @@ export class ReciteEngine {
 
   // ---- state ----
 
-  private position(cursor: number): { lineIndex: number; wordIndex: number } {
+  /** State that follows the cursor: its line, the furthest word read, and where the reciter is. */
+  private position(cursor: number): { lineIndex: number; wordIndex: number; readThrough: number; positionWord: number } {
+    const read = { readThrough: Math.max(this.readFloor, cursor), positionWord: cursor };
     const w = this.words[cursor];
-    if (w) return { lineIndex: w.lineIndex, wordIndex: w.wordIndex };
-    return { lineIndex: this.lines.length, wordIndex: 0 };
+    if (w) return { lineIndex: w.lineIndex, wordIndex: w.wordIndex, ...read };
+    return { lineIndex: this.lines.length, wordIndex: 0, ...read };
   }
 
   private patch(p: Partial<ReciteEngineState>): void {

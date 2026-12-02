@@ -141,6 +141,45 @@ recording sidecar. Strays are found at stop, so these words go red when the mic 
 2026-12-02: 2 flagged, both real (من الحروف واجب after عند الباء; واحذر لدى واو, a later line, after
 إدغاما), and 2 real ones missed (بمثلها أتى for بستة أتت; عند الفاضل).
 
+## Close wrong words, and going back (2026-12-02)
+
+Measured on a scripted pair from the phone (not in git, they are personal recordings): lines 1 to 32 recited
+as written, then again with 13 planned close mistakes (أحكام as أقسام, ست as سبع, فلا as فما, لام as ميم...).
+Run it with `node scripts/recite-marked.mjs --clean=<wav> --wrong=<wav> --marks=<json>`.
+
+- **What it showed.** The listener heard most of the wrong words as they were said. The slip rules let them
+  pass: a word is a slip only when over half of it is off or most consonants are wrong, so one swapped
+  consonant in a longer word passes. The rules alone caught 3 of 13.
+- **The stricter check (`suspectSlip`).** A word that passed, in which a consonant was heard as another
+  consonant (near misses between two consonants count) or a consonant was heard that belongs to no expected
+  sound, is scored against the listener's raw frames (`gop.ts`). Expected word worse than `SUSPECT_MIN` (2.1
+  nats per sound): slip. Not for the first word after a (re)start, an undecoded word, or the last word at
+  stop with nothing heard after it (cut short). Lighting is untouched: the word lights, then turns red.
+- **Result.** 11 of 13 caught; 1 false red in 144 words on the clean pass, the same word as before (تدغم
+  heard as تطع). Missed: عين as غين (heard as عين) and تلا as كان (heard as تنا both times). On an older
+  unlabelled session it adds 2 reds that are probably false (الكمال heard كرل, كررنه heard كثرنه). No
+  threshold separates those from the marked words (marked 2.15 to 5.6, those two 2.5 and 2.7), so this is a
+  trade: about one or two more wrong reds per page for most close mistakes caught. Gate unchanged: 0 false
+  reds in 188, 8 of 8 planted.
+- **One pair is not a tuning set.** One voice, one sitting, 13 words. Re-run the script on every new marked
+  pair before trusting the number.
+
+Going back:
+
+- **On their own.** When the alignment explains the recent sounds as a repeat of earlier words (layer 1) and
+  `BACK_SYMBOLS` (12, about three words) of them matched there, `update.position` is the earlier word the
+  reciter is on; `cursor` stays at the furthest word. The engine exposes it as `state.positionWord`
+  (<= `wordCursor`), for the highlight. Only within `BACK_WORDS` (18) of the committed point.
+- **A slip said again.** A slipped word the repeat has passed, clearly heard with every consonant right, gets
+  an `ok` verdict with `redo: true` and the engine removes the slip. Anything less leaves it red (the same
+  mistake repeated must not clear it).
+- **With the button (`rewindAndRetry`).** `wordCursor` moves back; `state.readThrough` keeps the furthest
+  word, and the words between keep their slips until they are judged again (ok removes the slip).
+  The screen should ink `startWord <= i < readThrough` and count slips against `readThrough`.
+- **Trust history.** One-consonant words are left out of it (they can never be clear): a run of short words
+  at the end of a session ("زد في تقى ضع ظالما") used it up and the last word never lit.
+- **Low input.** `state.lowInput` now needs 15 s of quiet (was 3 s: a pause to think triggered it).
+
 ## What a session stores (src/lib/recite/session.ts)
 
 - Accuracy is over judged words only (green or red). Words the reciter never reached do not count.

@@ -44,6 +44,11 @@ export interface WordVerdict {
   endFrame: number;
   /** Frame at which the verdict was committed. */
   atFrame: number;
+  /**
+   * The reciter went back and said a word that had been marked as a slip again, clearly: the
+   * earlier slip is taken back. Only ever set on an `ok` verdict for an already judged word.
+   */
+  redo?: boolean;
 }
 
 export interface AlignerOptions {
@@ -69,6 +74,15 @@ export interface AlignerOptions {
    * it, true when the slip stands. Without it every slip by the rules stands.
    */
   verifySlip?: ((skeleton: string, fromFrame: number, toFrame: number) => boolean) | null;
+  /**
+   * The other way round: a word that passed the slip rules, but in which a consonant was heard as a
+   * different one (near misses between two consonants included; a consonant merely missing is not
+   * enough), or a consonant was heard that belongs to no expected sound. True makes it a slip. The engine answers
+   * from the listener's raw scores: the expected word must be clearly unlikely in that stretch.
+   * A close wrong word (أحكام said as أقسام, فلا as فما) passes the rules, which are loose because
+   * the listener mishears; the raw scores tell most of them apart (see scripts/recite-marked.mjs).
+   */
+  suspectSlip?: ((skeleton: string, fromFrame: number, toFrame: number) => boolean) | null;
 }
 
 export interface AlignerUpdate {
@@ -83,6 +97,12 @@ export interface AlignerUpdate {
    * Without it: 0.
    */
   startWord: number;
+  /**
+   * The word the reciter is on now. Equal to `cursor`, except after they went back over earlier
+   * lines on their own: then it is the earlier word they have reached again, and `cursor` stays at
+   * the furthest word recited.
+   */
+  position: number;
 }
 
 const LENGTH_FOLD: Record<string, string> = { "ا": "َ", "ۥ": "ُ", "ۦ": "ِ" };
@@ -135,6 +155,9 @@ function subCost(a: string, b: string): number {
   if (a === "ل" && b === "ن") return LAM_AS_NUN;
   return va !== vb ? 1.2 : 1;
 }
+const isGlide = (c: string): boolean => c === "و" || c === "ي";
+/** The sound matched to an expected one is the first of what was heard on it. */
+const isGlideOrVowel = (heardOn: string): boolean => { const c = heardOn[0] ?? ""; return c === "" || isVowel(c) || isGlide(c); };
 /** Cost of an expected phoneme that was not heard. */
 const delCost = (c: string): number => (isVowel(c) ? 0.4 : 1);
 /** Cost of a heard phoneme with no expected counterpart (kept low: extra sounds are common). */
@@ -155,6 +178,7 @@ const DEFAULTS: Required<AlignerOptions> = {
   requireEvidence: true,
   findStart: false,
   verifySlip: null,
+  suspectSlip: null,
 };
 const MAX_HEARD = 260;
 /** Already-judged words kept behind the committed point, so going back over them is recognised. */
@@ -183,12 +207,14 @@ const TRUST_WORDS = 4;
 const SHOW_TRUST = 2;
 const SHOW_GAP = 3;
 const SHOW_AHEAD = 3;
+/** Going back is reported once this many sounds of the earlier place were heard (about three words). */
+const BACK_SYMBOLS = 12;
 /** This many heard sounds waiting with no word released means the reciter is no longer being followed. */
 const LOST_SYMBOLS = 48;
 const INF = 1e9;
 /** Start-anywhere search (`findStart`): the most recent heard symbols compared against the session. */
 export const LOCATE_SYMBOLS = 36;
-/** Not before this many symbols, with this many consonants (about two words). */
+/** Not before this many symbols, with this many consonants (about three words). */
 const LOCATE_MIN_SYMBOLS = 14;
 export const LOCATE_MIN_CONSONANTS = 7;
 /** A match must cost at most this per heard symbol... */
@@ -212,6 +238,12 @@ interface Draft {
   endFrame: number;
   /** A slip by the rules. */
   slip: boolean;
+  /** Consonants heard as a clearly different consonant, or heard inside the word without belonging to it. */
+  hardSub: number;
+  /** First word after a (re)start: often clipped, never suspected. */
+  first: boolean;
+  /** Not the last word before a stop with nothing heard after it (that one is often cut short). */
+  bounded: boolean;
   skippedKind: boolean;
   /** Undecoded with time to spare: on its own, more likely a dropped word or a pause than a skip. */
   soft: boolean;
@@ -311,6 +343,10 @@ export class PhonemeAligner {
   private inSkipRun = false;
   /** Whether each of the last TRUST_WORDS committed words was clearly heard (newest last). */
   private recent: boolean[] = [];
+  /** The earlier word the reciter has gone back to and reached again (-1: they are at the cursor). */
+  private back = -1;
+  /** Inside peekCursor: a look-ahead pass, whose verdicts are thrown away (no second opinions asked). */
+  private peeking = false;
   /** Test hook: called with the alignment internals on every pass. */
   debug: ((info: Record<string, unknown>) => void) | null = null;
 
@@ -327,7 +363,8 @@ export class PhonemeAligner {
   private searching: HeardPhoneme[] = [];
 
   private update(verdicts: WordVerdict[] = []): AlignerUpdate {
-    return { cursor: this.cursor, committed: this.committed, verdicts, startWord: this.startWord };
+    const position = this.back >= 0 && this.back < this.cursor ? this.back : this.cursor;
+    return { cursor: this.cursor, committed: this.committed, verdicts, startWord: this.startWord, position };
   }
 
   /**
@@ -382,6 +419,7 @@ export class PhonemeAligner {
     this.first = true;
     this.softTail = [];
     this.inSkipRun = false;
+    this.back = -1;
     // `recent` is kept: the same reciter carries on, and with it cleared a pause near the end of a
     // session left too few words to ever show two clear ones again.
     // A resume opens a new listener whose frame clock starts again at 0.
@@ -427,13 +465,15 @@ export class PhonemeAligner {
       committed: this.committed, cursor: this.cursor, heard: this.heard.slice(), lastSym: this.lastSym,
       lastFrame: this.lastFrame, alignedAt: this.alignedAt, first: this.first, slipped: new Set(this.slipped),
       prevFrame: this.prevFrame, softTail: this.softTail.slice(), inSkipRun: this.inSkipRun, recent: this.recent.slice(),
-      startWord: this.startWord, searching: this.searching.slice(),
+      startWord: this.startWord, searching: this.searching.slice(), back: this.back,
     };
     const debug = this.debug;
     this.debug = null;
+    this.peeking = true;
     try {
       return this.push(tokens, nowFrame).cursor;
     } finally {
+      this.peeking = false;
       this.debug = debug;
       Object.assign(this, saved);
     }
@@ -613,11 +653,16 @@ export class PhonemeAligner {
     /** Heard index at which the LAST pass over offset i stood there (-1: never). */
     const heardAt = new Int32Array(N + 1).fill(-1);
     let trail = 0;
+    /** Sounds matched since the reciter went back (layer 1), and the offset they went back to. */
+    let sinceBack = 0;
+    let backRow = -1;
     /** Furthest offset the reciter has reached (layer 0's end when they went back). */
     let reach = front;
     const trace = (startLayer: number, row: number): void => {
       cost.fill(0); matched.fill(0); filled.fill(0); heardOn.fill(""); frameOn.fill(-1); frameFirst.fill(-1); confOn.fill(0); heardAt.fill(-1);
       trail = 0;
+      sinceBack = 0;
+      backRow = -1;
       reach = row;
       let L = startLayer;
       let i = row;
@@ -636,6 +681,7 @@ export class PhonemeAligner {
         }
         if (op === 3) {
           const to = SA[Math.max(i + 1, nb) * W + j];
+          backRow = i;
           L = 0;
           i = to;
           if (to > reach) reach = to;
@@ -665,6 +711,7 @@ export class PhonemeAligner {
         const fresh = !filled[q];
         if (op === 0) {
           const hc = h[j - 1];
+          if (L === 1) sinceBack++;
           if (fresh) {
             cost[q] += subCost(ref[q], hc.c);
             matched[q] = 1;
@@ -754,6 +801,11 @@ export class PhonemeAligner {
       return e.hits > 0 && !isSlip(e.err, e.consBad, e.cons, false, this.opts) ? 1 : 0;
     };
     const solid = (k: number): boolean => heardAs(k) === 2;
+    // One-consonant words (في، ذا) can never be clearly heard, so they say nothing about whether the
+    // reciter is being followed: they are left out of the trust history instead of counting against
+    // it. (A run of short words at the end of a session, "زد في تقى ضع ظالما", used up the history
+    // and the last word never lit.)
+    const countable = (k: number): boolean => evidence(k).cons >= 2;
     /**
      * How many of the first `n` pending words have enough evidence around them to be shown or
      * judged. Speech that is not the recitation (someone talking nearby, the reciter saying
@@ -794,6 +846,7 @@ export class PhonemeAligner {
         // among the last four are enough, and the clear word may follow up to three unclear ones.
         if (!paired && !(trust() >= (showOnly ? SHOW_TRUST : 3) && k - out <= (showOnly ? SHOW_GAP : 2))) continue;
         for (let q = out; q <= k; q++) {
+          if (!countable(q)) continue;
           hist.push(flags[q]);
           if (hist.length > TRUST_WORDS) hist.shift();
         }
@@ -846,6 +899,8 @@ export class PhonemeAligner {
       let startFrame = -1;
       let cons = 0;
       let consBad = 0;
+      let hardSub = 0;
+      let consHeardHere = 0;
       let confSum = 0;
       for (let q = start; q < end; q++) {
         c += cost[q];
@@ -854,8 +909,13 @@ export class PhonemeAligner {
         confSum += confOn[q];
         if (frameOn[q] > endFrame) endFrame = frameOn[q];
         if (startFrame < 0 && frameFirst[q] >= 0) startFrame = frameFirst[q];
-        if (!isVowel(ref[q])) { cons++; consBad += Math.min(1, cost[q]); }
+        if (!isVowel(ref[q])) { cons++; consBad += Math.min(1, cost[q]); if (matched[q]) { if (!isGlideOrVowel(heardOn[q])) consHeardHere++; if (cost[q] >= 1 || (cost[q] > 0 && !isGlide(ref[q]) && !isGlideOrVowel(heardOn[q]))) hardSub++; } }
       }
+      // Consonants heard inside the word that belong to no expected sound (سبع heard for ست lines up
+      // as a missing ت plus an extra ب and ع): they count like a consonant heard as another.
+      let heardConsAll = 0;
+      for (const ch of heard) if (!isVowel(ch) && !isGlide(ch)) heardConsAll++;
+      if (consBad >= 1) hardSub += Math.max(0, heardConsAll - consHeardHere);
       const err = c / len;
       const first = this.first;
       this.first = false;
@@ -887,12 +947,14 @@ export class PhonemeAligner {
       for (let q = end - 1; q >= start; q--) {
         if (!isVowel(ref[q]) && frameOn[q] >= 0) { this.prevFrame = frameOn[q]; break; }
       }
-      return { index: this.committed + k, err, consBad, cons, conf: hits ? confSum / hits : 0, heard, startFrame, endFrame, slip, skippedKind, soft, winStart, winEnd };
+      return { index: this.committed + k, err, consBad, cons, conf: hits ? confSum / hits : 0, heard, startFrame, endFrame, slip, hardSub, first, bounded: after >= 0 || mode !== "final", skippedKind, soft, winStart, winEnd };
     };
     const emit = (d: Draft, slip: boolean): void => {
       if (this.slipped.has(d.index)) return; // already reported while the reciter was on it
       // Second opinion from the listener's raw scores: the word may still be likely there.
-      if (slip && this.opts.verifySlip && d.winEnd >= d.winStart && !this.opts.verifySlip(this.skels[d.index], d.winStart, d.winEnd)) slip = false;
+      if (slip && !this.peeking && this.opts.verifySlip && d.winEnd >= d.winStart && !this.opts.verifySlip(this.skels[d.index], d.winStart, d.winEnd)) slip = false;
+      // And the stricter check for a word that passed: a clearly different consonant was heard in it.
+      else if (!slip && !this.peeking && !d.first && !d.skippedKind && d.bounded && d.hardSub >= 1 && d.cons >= 2 && this.opts.suspectSlip && d.winEnd >= d.winStart && this.opts.suspectSlip(this.skels[d.index], d.winStart, d.winEnd)) slip = true;
       const v: WordVerdict = { index: d.index, ok: !slip, err: d.err, consBad: d.consBad, cons: d.cons, conf: d.conf, heard: d.heard, startFrame: d.startFrame, endFrame: d.endFrame, atFrame: now };
       if (slip) {
         v.kind = d.skippedKind ? "skipped" : "wrong";
@@ -900,6 +962,38 @@ export class PhonemeAligner {
       }
       verdicts.push(v);
     };
+
+    // The reciter went back over earlier lines (layer 1) and has said enough there to be sure of it:
+    // report the word they are on, so the screen can follow them back. The cursor stays where it was.
+    this.back = -1;
+    if (layer === 1 && sinceBack >= BACK_SYMBOLS && backRow >= 0) {
+      let w = 0;
+      while (w < ends.length && ends[w] <= front) w++;
+      if (w < fw) this.back = backFrom + w;
+      // A word marked as a slip earlier, said again clearly on the way: the slip is taken back.
+      // Clearly heard only, and only words the repeat has fully passed; anything less leaves it red.
+      for (let wi = 0; wi < Math.min(w, fw); wi++) {
+        const index = backFrom + wi;
+        if (!this.slipped.has(index) || starts[wi] < backRow) continue;
+        if (mode === "live" && front - ends[wi] < this.opts.holdback) continue;
+        const k = wi - fw;
+        if (heardAs(k) !== 2) continue;
+        const e = evidence(k);
+        // Every consonant right this time: a clear word with one consonant still off may be the same
+        // mistake again (the stricter check that made it red is not asked here), so it stays red.
+        if (e.consBad > 0) continue;
+        let heard = "";
+        let startFrame = -1;
+        let endFrame = -1;
+        for (let q = starts[wi]; q < ends[wi]; q++) {
+          heard += heardOn[q];
+          if (frameOn[q] > endFrame) endFrame = frameOn[q];
+          if (startFrame < 0 && frameFirst[q] >= 0) startFrame = frameFirst[q];
+        }
+        this.slipped.delete(index);
+        verdicts.push({ index, ok: true, redo: true, err: e.err, consBad: e.consBad, cons: e.cons, conf: 0, heard, startFrame, endFrame, atFrame: now });
+      }
+    }
 
     // Commit words the front is safely past (all passed words when settled or final).
     let commitCount = 0;
@@ -943,6 +1037,7 @@ export class PhonemeAligner {
       if (owed > commitCount) commitCount = owed;
     }
     for (let k = 0; k < commitCount; k++) {
+      if (!countable(k)) continue;
       this.recent.push(solid(k));
       if (this.recent.length > TRUST_WORDS) this.recent.shift();
     }

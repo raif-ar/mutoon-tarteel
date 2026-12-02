@@ -33,7 +33,7 @@ export interface ReciteEngineState {
   stuckHint: boolean;
   /** Smoothed mic level 0..1 (RMS) while listening. */
   inputLevel: number;
-  /** The mic has been very quiet for a sustained stretch. */
+  /** The mic has been very quiet for a long stretch (15 s): a pause to think is not that. */
   lowInput: boolean;
   /**
    * Session word the reciter started at. 0 for a session that starts at its first word; with
@@ -41,4 +41,16 @@ export interface ReciteEngineState {
    * recited: "recited" means startWord <= i < wordCursor.
    */
   startWord: number;
+  /**
+   * Furthest word recited this session (>= wordCursor). After going back with the button
+   * (rewindAndRetry) `wordCursor` moves back and the words wordCursor <= i < readThrough were read
+   * before: they stay shown as read, with their slips, until they are recited again.
+   */
+  readThrough: number;
+  /**
+   * The word the reciter is on now: where the highlight belongs. Equal to `wordCursor`, except when
+   * the reciter went back over earlier lines on their own (no button): then it is the earlier word
+   * they have reached again, while `wordCursor` stays at the furthest word.
+   */
+  positionWord: number;
 }

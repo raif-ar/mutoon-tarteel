@@ -50,6 +50,7 @@ const { PhonemeAligner, heardToArabic, fold, skeleton } = await loadTs("src/lib/
 const { findStrays } = await loadTs("src/lib/recite/strays.ts");
 /** Words from elsewhere flagged in runs where the reciter said only what was expected (or nothing): must stay 0. */
 const strayTally = { runs: 0, flagged: 0 };
+const goingBack = { followed: 0, elsewhere: 0, reds: 0 };
 const countStrays = (label, tokens, verdicts, phon, words) => {
   const st = findStrays(tokens, verdicts, phon.map((p) => skeleton(p)));
   strayTally.runs++;
@@ -60,6 +61,8 @@ const countStrays = (label, tokens, verdicts, phon, words) => {
 const { makeGopVocab, bestPenalty } = await loadTs("src/lib/recite/gop.ts");
 /** A slip stands only when the expected word scores this badly in the listener's raw frames (nats per sound). */
 const GOP_MAX = flagVal("gop", 1.8);
+/** A word that passed the rules with a consonant heard as another goes red above this (0 = check off). */
+const SUSPECT_MIN = flagVal("suspect", 2.1);
 const { createListener } = await loadTs("src/lib/recite/listener/listener.ts");
 
 // ---- the listener: the app's own listener code on onnxruntime-node ----
@@ -108,6 +111,7 @@ async function hear(wav) {
   const gv = makeGopVocab(listener.symbols, fold);
   tokens.verify = (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv) > GOP_MAX;
   tokens.penalty = (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv);
+  tokens.suspect = SUSPECT_MIN > 0 ? (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv) > SUSPECT_MIN : null;
   return { tokens, frames: Math.ceil((samples.length / 16000) * 1000 / FRAME_MS) };
 }
 
@@ -119,12 +123,14 @@ const lineById = Object.fromEntries(lines.map((l) => [l.id, l]));
 function runSession(tokens, frames, lineIds, opts = {}) {
   const words = [], phon = [];
   for (const id of lineIds) { const l = lineById[id]; const ph = lineWordPhonemes(l.words); l.words.forEach((w, i) => { words.push({ w, line: id }); phon.push(ph[i]); }); }
-  const al = new PhonemeAligner(phon, { ...(THRESHOLD ? { threshold: THRESHOLD } : {}), ...(flags.has("--no-evidence") ? { requireEvidence: false } : {}), ...(tokens.verify && !flags.has("--no-gop") ? { verifySlip: tokens.verify } : {}), ...opts });
+  const al = new PhonemeAligner(phon, { ...(THRESHOLD ? { threshold: THRESHOLD } : {}), ...(flags.has("--no-evidence") ? { requireEvidence: false } : {}), ...(tokens.verify && !flags.has("--no-gop") ? { verifySlip: tokens.verify, suspectSlip: tokens.suspect } : {}), ...opts });
   if (process.env.DEBUG_ALIGN) al.debug = (d) => { if (d.mode !== "live") console.log("   ", JSON.stringify(d)); };
   const verdicts = [];
   /** Frame at which each word was first shown as recited (the on-screen cursor passed it). */
   const shownAt = [];
   let k = 0, cursor = 0;
+  /** Earlier words the aligner reported the reciter on after they went back (update.position). */
+  const backs = new Set();
   if (tokens.pushes) {
     // As the app runs: one aligner call per 100 ms of audio, with the phonemes the listener had decoded by then.
     // shownAt is then the audio time (in 40 ms frames) at which the word lit up, model delay included.
@@ -132,6 +138,7 @@ function runSession(tokens, frames, lineIds, opts = {}) {
       const u = al.push(tokens.slice(k, p.n), p.now);
       k = p.n;
       verdicts.push(...u.verdicts); cursor = Math.max(cursor, u.cursor);
+      if (u.position < u.cursor) backs.add(u.position);
       if (p.peek?.length) cursor = Math.max(cursor, al.peekCursor(p.peek, p.now));
       while (shownAt.length < cursor) shownAt.push(p.audio);
     }
@@ -162,7 +169,7 @@ function runSession(tokens, frames, lineIds, opts = {}) {
   const u = al.finish(frames + STEP);
   verdicts.push(...u.verdicts);
   if (!opts.strayLabel?.startsWith("planted")) countStrays(opts.strayLabel ?? lineIds.join("+"), tokens, verdicts, phon, words);
-  return { words, verdicts, cursor: u.cursor, liveCursor, shownAt, deliveredAt };
+  return { words, verdicts, cursor: u.cursor, liveCursor, shownAt, deliveredAt, backs };
 }
 
 function concat(files, name) {
@@ -471,8 +478,18 @@ const talkOver = { on: null, off: null };
   const ids = ["intro_l001", "intro_l004", "intro_l005", "intro_l008", "intro_l009"];
   const wavOf = (id) => join(EVAL, manifest.cases.find((c) => c.lineId === id).wav);
   const h = await hear(concat([...ids.map(wavOf), wavOf("intro_l001"), wavOf("intro_l004")], "back-four-lines.wav"));
-  runSession(h.tokens, h.frames, ids, { strayLabel: "back four lines" });
+  const r = runSession(h.tokens, h.frames, ids, { strayLabel: "back four lines" });
+  // Four lines back is further than the aligner looks behind: no position is reported there, and never a wrong one.
+  goingBack.elsewhere = r.backs.size;
   console.log(`## going back four lines: strays so far ${strayTally.flagged}`);
+  // Going back two lines (words 12 to 21) and reciting them again: the reported position follows the reciter there.
+  const h2 = await hear(concat([...ids.map(wavOf), wavOf("intro_l008"), wavOf("intro_l009")], "back-two-lines.wav"));
+  // (One more line in the session than is recited, so the session is not complete when they go back.)
+  const r2 = runSession(h2.tokens, h2.frames, [...ids, "intro_l010"], { strayLabel: "back two lines" });
+  goingBack.followed = [...r2.backs].filter((w) => w >= 12 && w < 22).length;
+  goingBack.elsewhere += [...r2.backs].filter((w) => w < 12).length;
+  goingBack.reds = r2.verdicts.filter((v) => !v.ok).length;
+  console.log(`## going back two lines: position reported on words ${[...r2.backs].sort((x, y) => x - y).join(",")}; reds ${goingBack.reds}`);
 }
 
 // (j) start anywhere: the session is the whole matn and the reciter starts wherever they like.
@@ -573,6 +590,7 @@ console.log(`the listener delivers a word's last sound after it ended: median ${
 console.log(`word lights up after it ended: median ${spct(0.5)} ms, p90 ${spct(0.9)} ms, max ${shownLat[shownLat.length - 1] ?? 0} ms; from the fourth word of a session on: median ${lpct(0.5)} ms, p90 ${lpct(0.9)} ms`);
 console.log(`verdict delay after the word ended: median ${pct(0.5)} ms, p90 ${pct(0.9)} ms, max ${lat[lat.length - 1] ?? 0} ms`);
 console.log(`words from elsewhere: ${strayTally.flagged} flagged in ${strayTally.runs} runs without any (must be 0); planted lines from elsewhere flagged ${strayPlanted.caught}/${strayPlanted.cases}`);
+console.log(`going back two lines and reciting them again: the position followed the reciter onto ${goingBack.followed} of the 10 repeated words (gate: at least 3), ${goingBack.elsewhere} reported at a wrong place (must be 0), ${goingBack.reds} reds (must be 0)`);
 console.log(`listener speed: ${(audioMs / cpuMs).toFixed(0)}x real time on this machine (onnxruntime-node, 1 thread)`);
 await backend.release();
 const failed = stats.falseReds > MAX_FALSE_REDS || stats.caught < stats.planted || stats.extraReds > 0 || stats.unjudged > 0 ||
@@ -580,6 +598,6 @@ const failed = stats.falseReds > MAX_FALSE_REDS || stats.caught < stats.planted 
   other.shown > 0 || other.judged > 0 || other.chatterShown > 0 || other.afterChatterReds > 0 || other.afterChatterCursor < other.afterChatterWords ||
   endings.finished < endings.cases || endings.reds > 0 || endings.selfFinished < endings.selfCases ||
   runUp.finished < runUp.cases || runUp.reds > 0 ||
-  anywhere.wrongPlace > 0 || anywhere.reds > 0 || anywhere.garbageFound > 0 || anywhere.found < anywhere.cases || (talkOver.on && (talkOver.on.live < talkOver.off.live || talkOver.on.reds > talkOver.off.reds)) || afterLock.judged > afterLock.leaked || afterLock.litMax > 3 || strayTally.flagged > 0;
+  anywhere.wrongPlace > 0 || anywhere.reds > 0 || anywhere.garbageFound > 0 || anywhere.found < anywhere.cases || (talkOver.on && (talkOver.on.live < talkOver.off.live || talkOver.on.reds > talkOver.off.reds)) || afterLock.judged > afterLock.leaked || afterLock.litMax > 3 || strayTally.flagged > 0 || goingBack.followed < 3 || goingBack.elsewhere > 0 || goingBack.reds > 0;
 console.log(failed ? "GATE FAILED" : "GATE PASSED");
 process.exit(failed ? 1 : 0);
