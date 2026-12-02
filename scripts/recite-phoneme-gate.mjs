@@ -46,7 +46,10 @@ function emitTs(rel) {
 }
 const loadTs = (rel) => import(pathToFileURL(emitTs(rel)).href);
 const { lineWordPhonemes } = await loadTs("src/lib/recite/phonemize.ts");
-const { PhonemeAligner, heardToArabic } = await loadTs("src/lib/recite/phonemeAlign.ts");
+const { PhonemeAligner, heardToArabic, fold } = await loadTs("src/lib/recite/phonemeAlign.ts");
+const { makeGopVocab, bestPenalty } = await loadTs("src/lib/recite/gop.ts");
+/** A slip stands only when the expected word scores this badly in the listener's raw frames (nats per sound). */
+const GOP_MAX = flagVal("gop", 1.8);
 const { createListener } = await loadTs("src/lib/recite/listener/listener.ts");
 
 // ---- the listener: the app's own listener code on onnxruntime-node ----
@@ -77,7 +80,8 @@ function readAudio(file) {
 let cpuMs = 0, audioMs = 0;
 async function hear(wav) {
   const samples = readAudio(wav);
-  const listener = createListener(manifest0, backend);
+  // Keeps every frame: the replay below asks for frames after the whole file was decoded.
+  const listener = createListener(manifest0, backend, { keepFrames: 1e7 });
   const tokens = [];
   // What the app sees after each 100 ms of microphone audio: the phonemes decoded so far and the listener clock.
   const pushes = [];
@@ -90,6 +94,10 @@ async function hear(wav) {
   tokens.push(...(await listener.end()));
   cpuMs += performance.now() - t0; audioMs += (samples.length / 16000) * 1000;
   tokens.pushes = pushes;
+  // The listener's raw frames, for the second opinion before a word goes red (as the app does).
+  const gv = makeGopVocab(listener.symbols, fold);
+  tokens.verify = (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv) > GOP_MAX;
+  tokens.penalty = (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv);
   return { tokens, frames: Math.ceil((samples.length / 16000) * 1000 / FRAME_MS) };
 }
 
@@ -101,7 +109,7 @@ const lineById = Object.fromEntries(lines.map((l) => [l.id, l]));
 function runSession(tokens, frames, lineIds, opts = {}) {
   const words = [], phon = [];
   for (const id of lineIds) { const l = lineById[id]; const ph = lineWordPhonemes(l.words); l.words.forEach((w, i) => { words.push({ w, line: id }); phon.push(ph[i]); }); }
-  const al = new PhonemeAligner(phon, { ...(THRESHOLD ? { threshold: THRESHOLD } : {}), ...(flags.has("--no-evidence") ? { requireEvidence: false } : {}), ...opts });
+  const al = new PhonemeAligner(phon, { ...(THRESHOLD ? { threshold: THRESHOLD } : {}), ...(flags.has("--no-evidence") ? { requireEvidence: false } : {}), ...(tokens.verify && !flags.has("--no-gop") ? { verifySlip: tokens.verify } : {}), ...opts });
   if (process.env.DEBUG_ALIGN) al.debug = (d) => { if (d.mode !== "live") console.log("   ", JSON.stringify(d)); };
   const verdicts = [];
   /** Frame at which each word was first shown as recited (the on-screen cursor passed it). */

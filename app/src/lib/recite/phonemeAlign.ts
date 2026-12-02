@@ -64,6 +64,11 @@ export interface AlignerOptions {
    * where, from the sounds heard so far. Off: the reciter starts at word 0.
    */
   findStart?: boolean;
+  /**
+   * Second opinion before a word goes red: given the word's skeleton and the listener frames around
+   * it, true when the slip stands. Without it every slip by the rules stands.
+   */
+  verifySlip?: ((skeleton: string, fromFrame: number, toFrame: number) => boolean) | null;
 }
 
 export interface AlignerUpdate {
@@ -87,7 +92,7 @@ const NASAL_FOLD: Record<string, string> = { "ں": "ن", "۾": "ن", "ٲ": "َ",
 const isVowel = (c: string): boolean => c === "َ" || c === "ُ" || c === "ِ";
 
 /** Fold one phoneme to its skeleton symbol ("" = dropped). */
-function fold(ch: string): string {
+export function fold(ch: string): string {
   if (DROP.has(ch)) return "";
   return LENGTH_FOLD[ch] ?? NASAL_FOLD[ch] ?? ch;
 }
@@ -143,6 +148,7 @@ const DEFAULTS: Required<AlignerOptions> = {
   settleFrames: 30,
   requireEvidence: true,
   findStart: false,
+  verifySlip: null,
 };
 const MAX_HEARD = 260;
 /** Already-judged words kept behind the committed point, so going back over them is recognised. */
@@ -199,6 +205,9 @@ interface Draft {
   skippedKind: boolean;
   /** Undecoded with time to spare: on its own, more likely a dropped word or a pause than a skip. */
   soft: boolean;
+  /** Listener frames between the neighbouring words' sounds: where this word was said, if at all. */
+  winStart: number;
+  winEnd: number;
 }
 
 export class PhonemeAligner {
@@ -801,17 +810,20 @@ export class PhonemeAligner {
       let slip = isSlip(err, consBad, cons, first, this.opts);
       const skippedKind = hits / len < 0.34;
       let soft = false;
+      // Frames of the neighbouring words' nearest consonants (-1 when not heard yet).
+      let before = -1;
+      for (let q = start - 1; q >= nb && before < 0; q--) if (!isVowel(ref[q])) before = frameOn[q];
+      if (before < 0) before = this.prevFrame;
+      let after = -1;
+      for (let q = end; q < N && after < 0; q++) if (!isVowel(ref[q])) after = frameFirst[q];
       if (slip && skippedKind) {
         // Nothing was decoded for the word. With time to spare between its neighbours (consonants
         // only: a stray vowel can match anywhere) it may be a dropped word or a pause.
-        let before = -1;
-        for (let q = start - 1; q >= nb && before < 0; q--) if (!isVowel(ref[q])) before = frameOn[q];
-        if (before < 0) before = this.prevFrame;
-        let after = -1;
-        for (let q = end; q < N && after < 0; q++) if (!isVowel(ref[q])) after = frameFirst[q];
         const room = after >= 0 && before >= 0 ? after - before : Infinity;
         soft = room >= 4 + 2 * len;
       }
+      const winStart = before >= 0 ? before + 1 : Math.max(0, startFrame - 4);
+      const winEnd = after >= 0 ? after - 1 : endFrame >= 0 ? endFrame + 4 : winStart + 2 * len + 4;
       // A "wrong" word smeared over far more audio than it needs is a garbled stretch, not evidence.
       if (slip && !skippedKind && startFrame >= 0 && endFrame - startFrame > 10 + 6 * len) slip = false;
       // Calling a word wrong takes two heard consonants in its place; one stray sound is not a word.
@@ -823,10 +835,12 @@ export class PhonemeAligner {
       for (let q = end - 1; q >= start; q--) {
         if (!isVowel(ref[q]) && frameOn[q] >= 0) { this.prevFrame = frameOn[q]; break; }
       }
-      return { index: this.committed + k, err, consBad, cons, conf: hits ? confSum / hits : 0, heard, startFrame, endFrame, slip, skippedKind, soft };
+      return { index: this.committed + k, err, consBad, cons, conf: hits ? confSum / hits : 0, heard, startFrame, endFrame, slip, skippedKind, soft, winStart, winEnd };
     };
     const emit = (d: Draft, slip: boolean): void => {
       if (this.slipped.has(d.index)) return; // already reported while the reciter was on it
+      // Second opinion from the listener's raw scores: the word may still be likely there.
+      if (slip && this.opts.verifySlip && d.winEnd >= d.winStart && !this.opts.verifySlip(this.skels[d.index], d.winStart, d.winEnd)) slip = false;
       const v: WordVerdict = { index: d.index, ok: !slip, err: d.err, consBad: d.consBad, cons: d.cons, conf: d.conf, heard: d.heard, startFrame: d.startFrame, endFrame: d.endFrame, atFrame: now };
       if (slip) {
         v.kind = d.skippedKind ? "skipped" : "wrong";

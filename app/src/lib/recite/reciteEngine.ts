@@ -17,7 +17,8 @@ import { RecordingRun } from "./recordingStore";
 import { createPcmAudioSource, rmsOfPcm16, type PcmAudioSource } from "./audioCapture";
 import type { Listener } from "./listener/listener";
 import { LISTENER_FRAME_MS, openListener } from "./nativeListener";
-import { heardToArabic, PhonemeAligner, type AlignerUpdate } from "./phonemeAlign";
+import { bestPenalty, makeGopVocab, type GopVocab } from "./gop";
+import { fold, heardToArabic, PhonemeAligner, type AlignerUpdate } from "./phonemeAlign";
 import { lineWordPhonemes } from "./phonemize";
 import type { ReciteEngineState, Slip } from "./types";
 
@@ -30,6 +31,13 @@ const LOW_INPUT_AFTER_MS = 3000;
 const EMIT_DEBOUNCE_MS = 50;
 const TICK_MS = 500;
 const HEARD_LOG_EVERY_MS = 4000;
+/**
+ * A word goes red only if the expected word also scores badly in the listener's raw frames: more
+ * than this penalty per sound (see gop.ts). On Raif's 3-minute session with deliberate mistakes it
+ * cleared 3 of 5 likely mishearings and kept both likely real slips (2.2, 2.3); planted slips in the
+ * gate score 4.9 and 6.5.
+ */
+const GOP_MAX = 1.8;
 
 export interface ReciteEngineDeps {
   /** Audio source (the microphone by default; a file source in dev). */
@@ -69,6 +77,8 @@ export class ReciteEngine {
   private shownAtMs = new Map<number, number>();
   /** Microphone chunks waiting to be processed: the look-ahead is skipped while the model is behind. */
   private pending = 0;
+  /** Token groups of the listener model, for the second opinion before a word goes red. */
+  private gopVocab: GopVocab | null = null;
   /** This run's opt-in recording (setting saveRecordings), or null. */
   private recording: RecordingRun | null = null;
   private starting: Promise<void> | null = null;
@@ -104,7 +114,17 @@ export class ReciteEngine {
     this.words = flattenSessionWords(lines);
     const phonemes: string[] = [];
     for (const l of lines) phonemes.push(...lineWordPhonemes(l.line.words));
-    this.aligner = new PhonemeAligner(phonemes, { findStart: options.startAnywhere === true });
+    this.aligner = new PhonemeAligner(phonemes, {
+      findStart: options.startAnywhere === true,
+      verifySlip: (skeleton, from, to) => {
+        const listener = this.listener;
+        if (!listener) return true;
+        if (!this.gopVocab) this.gopVocab = makeGopVocab(listener.symbols, fold);
+        const penalty = bestPenalty(listener.logProbs(from, to), skeleton, this.gopVocab);
+        if (penalty <= GOP_MAX) reciteLog.listen("cleared", { skeleton, penalty: Number(penalty.toFixed(2)) });
+        return penalty > GOP_MAX;
+      },
+    });
     this.state = {
       ...this.state,
       startWord: options.startAnywhere ? -1 : 0,

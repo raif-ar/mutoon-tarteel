@@ -77,6 +77,10 @@ export interface Listener {
   peek(): Promise<DecodedPhoneme[]>;
   /** Output frames decoded so far (the listener clock; one frame is `frameMs`). */
   readonly frames: number;
+  /** Log-probability rows of decoded frames [from, to] (inclusive; the last LP_KEEP frames are kept). */
+  logProbs(from: number, to: number): Float32Array[];
+  /** The model's tokens as the aligner's symbols ("" = folded into the blank); index i is token id i + 1. */
+  readonly symbols: string[];
 }
 
 const round4 = (x: number): number => Math.round(x * 1e4) / 1e4;
@@ -94,7 +98,8 @@ function freshStates(m: ListenerManifest): Record<string, Tensor> {
   return out;
 }
 
-export function createListener(m: ListenerManifest, backend: InferenceBackend): Listener {
+/** `keepFrames`: how many recent frames of log-probabilities to keep for `logProbs` (default 1500, 60 s). */
+export function createListener(m: ListenerManifest, backend: InferenceBackend, options: { keepFrames?: number } = {}): Listener {
   const fbank = new Fbank();
   const vocab = m.tokens.length + 1;
   // Symbol of each token id; "" (and the blank, 0) emits nothing.
@@ -120,6 +125,9 @@ export function createListener(m: ListenerManifest, backend: InferenceBackend): 
   /** The run at the end of the previous window was emitted; its continuation is the same phoneme. */
   let carried = false;
   let done: DecodedPhoneme[] = [];
+  /** Log-probabilities of recent decoded frames, by frame number, for checking a word before it goes red. */
+  const lpRows = new Map<number, Float32Array>();
+  const LP_KEEP = options.keepFrames ?? 1500;
 
   async function step(window: Float32Array[], keep: number): Promise<void> {
     const x = new Float32Array(m.window * m.mels);
@@ -147,6 +155,8 @@ export function createListener(m: ListenerManifest, backend: InferenceBackend): 
       if (id !== prev) carried = false;
       prev = id;
     }
+    for (let t = 0; t < n; t++) lpRows.set(outFrames + t, lp.slice(t * vocab, (t + 1) * vocab));
+    for (const f of lpRows.keys()) { if (f >= outFrames + n - LP_KEEP) break; lpRows.delete(f); }
     outFrames += n;
     // A run still open at the window's end goes out with it: continuing it in the next window can't change the token.
     if (open) {
@@ -215,6 +225,12 @@ export function createListener(m: ListenerManifest, backend: InferenceBackend): 
   return {
     get frames() {
       return outFrames;
+    },
+    symbols: sym.slice(1),
+    logProbs(from, to) {
+      const out: Float32Array[] = [];
+      for (let f = Math.max(0, from); f <= to; f++) { const r = lpRows.get(f); if (r) out.push(r); }
+      return out;
     },
     peek,
     async push(samples) {
