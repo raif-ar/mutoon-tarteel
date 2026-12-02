@@ -612,7 +612,7 @@ const useStyles = makeStyles((t) => ({
   toastDot: { width: 7, height: 7, borderRadius: t.radius.full, backgroundColor: t.c.danger },
   toastLabel: { ...t.type.footnote, fontWeight: t.weight.semibold, color: t.c.label },
   toastWord: {
-    fontFamily: fonts.matn,
+    fontFamily: fonts.arabic,
     fontSize: 15,
     color: t.c.dangerText,
     includeFontPadding: false,
@@ -640,6 +640,7 @@ const useStyles = makeStyles((t) => ({
   slipCellLabel: { ...t.type.caption, fontWeight: t.weight.semibold, color: t.c.labelSecondary },
   slipWord: {
     ...t.arabic.verse,
+    fontFamily: t.arabic.recite.fontFamily,
     lineHeight: 38,
     color: t.c.accentText,
     includeFontPadding: false,

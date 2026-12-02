@@ -166,7 +166,8 @@ export default function ListenScreen() {
     router.back();
     router.push({
       pathname: "/matn/[id]/recite",
-      params: { ...reciteParams(id, first.globalIndex, last.globalIndex) },
+      // From the first line heard, on to the end of the matn.
+      params: { ...reciteParams(id, first.globalIndex, item.totalLines - 1) },
     });
   };
 

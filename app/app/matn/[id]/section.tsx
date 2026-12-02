@@ -18,12 +18,14 @@ export default function SectionSheet() {
   if (!section) return null;
   const { from, to } = section;
   const count = to - from + 1;
+  const lastLine = sections[sections.length - 1].to;
 
-  // Recite is a full-screen modal on the root stack: close the sheet, then open it.
+  // A session starts at this section and runs on to the end of the matn; it
+  // never stops at a section end (Raif, 2026-12-02).
   const recite = () => {
     haptic.tap();
     router.back();
-    router.push({ pathname: "/matn/[id]/recite", params: { ...reciteParams(id, from, to) } });
+    router.push({ pathname: "/matn/[id]/recite", params: { ...reciteParams(id, from, lastLine) } });
   };
 
   // Listen and the line picker live in this stack, so they take the sheet's place.
@@ -49,8 +51,8 @@ export default function SectionSheet() {
       <ListSection>
         <ListRow
           icon="mic.fill"
-          title="Recite this section"
-          subtitle={`From line ${from + 1} to line ${to + 1}, then stop`}
+          title="Recite from here"
+          subtitle={`From line ${from + 1}, on to the end`}
           chevron={false}
           onPress={recite}
         />

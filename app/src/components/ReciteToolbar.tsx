@@ -33,39 +33,7 @@ function formatTime(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-const METER_BARS = 5;
 
-/**
- * Map RMS to lit bars on a log-ish scale: normal recitation should light 2–4
- * bars; 0–1 bars sustained means the mic is too far / too quiet.
- */
-function litBars(rms: number): number {
-  if (rms <= 0.004) return 0;
-  if (rms <= 0.01) return 1;
-  if (rms <= 0.025) return 2;
-  if (rms <= 0.06) return 3;
-  if (rms <= 0.12) return 4;
-  return 5;
-}
-
-function InputMeter({ rms, low }: { rms: number; low: boolean }) {
-  const styles = useStyles();
-  const lit = litBars(rms);
-  return (
-    <View style={styles.meterWrap} accessibilityLabel="Microphone input level">
-      {Array.from({ length: METER_BARS }, (_, i) => (
-        <View
-          key={i}
-          style={[
-            styles.meterBar,
-            { height: 5 + i * 3 },
-            i < lit && (low ? styles.meterBarLow : styles.meterBarLit),
-          ]}
-        />
-      ))}
-    </View>
-  );
-}
 
 /** Floating Liquid Glass control bar pinned above the bottom safe area. */
 export function ReciteToolbar({
@@ -73,8 +41,8 @@ export function ReciteToolbar({
   hideUpcoming,
   elapsedSec,
   accuracyPct,
-  inputLevel = 0,
-  lowInput = false,
+  // The live level now shows as the record orb's halo; the "mic seems
+  // quiet" banner still covers low input.
   canFinish = false,
   onToggleListen,
   onToggleHideText,
@@ -94,21 +62,16 @@ export function ReciteToolbar({
       <GlassBar style={styles.glass}>{null}</GlassBar>
       <View style={styles.row}>
         <View style={styles.side}>
-          {/* timer, with the record dot and live level under it */}
-          <View style={styles.timerWrap}>
-            <Text
-              style={styles.timer}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.75}
-              maxFontSizeMultiplier={scaleCap.control}
-            >
+          {/* elapsed time in one quiet capsule; the dot turns red while listening */}
+          <View
+            style={styles.timerPill}
+            accessible
+            accessibilityLabel={`${listening ? "Recording" : "Paused"}, ${formatTime(elapsedSec)}`}
+          >
+            <View style={[styles.recDot, listening && styles.recDotLive]} />
+            <Text style={styles.timer} numberOfLines={1} maxFontSizeMultiplier={scaleCap.control}>
               {formatTime(elapsedSec)}
             </Text>
-            <View style={styles.levelRow}>
-              <View style={[styles.recDot, listening && styles.recDotLive]} />
-              {listening ? <InputMeter rms={inputLevel} low={lowInput} /> : null}
-            </View>
           </View>
 
           <Pressable
@@ -216,8 +179,16 @@ const useStyles = makeStyles((t) => ({
   orbBox: { width: 80, height: 80, alignItems: "center", justifyContent: "center", overflow: "visible" },
   pressed: { opacity: 0.6 },
   // Shrinks first, so the two buttons beside it keep their 44pt.
-  timerWrap: { flex: 1, minWidth: 0, alignItems: "center", gap: 2 },
-  levelRow: { flexDirection: "row", alignItems: "center", gap: t.space.xxs, height: 17 },
+  timerPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: t.radius.full,
+    backgroundColor: t.c.fill,
+    flexShrink: 0,
+  },
   recDot: {
     width: 7,
     height: 7,
@@ -231,20 +202,6 @@ const useStyles = makeStyles((t) => ({
     color: t.c.label,
     fontVariant: ["tabular-nums"],
   },
-  meterWrap: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 2,
-    marginLeft: 2,
-    height: 17,
-  },
-  meterBar: {
-    width: 3,
-    borderRadius: 1.5,
-    backgroundColor: t.c.fillStrong,
-  },
-  meterBarLit: { backgroundColor: t.c.accent },
-  meterBarLow: { backgroundColor: t.c.streak },
   sideBtn: {
     width: t.size.iconButton,
     height: t.size.iconButton,

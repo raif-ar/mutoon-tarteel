@@ -227,6 +227,9 @@ export const arabic = {
   /** The line you're on, large: Aref Ruqaa calligraphy. */
   hero: ar(fonts.quran, 36, 72),
   display: ar(fonts.quranBold, 32, 58),
+  /** Recite: plain, Quran-style naskh (Noto Naskh), legible with full harakat. */
+  recite: ar(fonts.arabic, 32, 64),
+  reciteSmall: ar(fonts.arabic, 21, 40),
   verse: ar(fonts.matn, 25, 46),
   line: ar(fonts.matn, 21, 40),
   row: ar(fonts.matnBold, 19, 34),
