@@ -182,6 +182,7 @@ const TRUST_WORDS = 4;
 /** For lighting words up only (see `release`). */
 const SHOW_TRUST = 2;
 const SHOW_GAP = 3;
+const SHOW_AHEAD = 3;
 /** This many heard sounds waiting with no word released means the reciter is no longer being followed. */
 const LOST_SYMBOLS = 48;
 const INF = 1e9;
@@ -818,7 +819,19 @@ export class PhonemeAligner {
         for (let k = out; k < n; k++) if (heardAs(k) === 0) passable = false;
         if (passable) out = n;
       }
-      if (showOnly && out < n && trust() >= 3 && heardAs(out) === 1) out++;
+      // While the reciter is being followed, the shown cursor runs a little ahead of the evidence:
+      // up to SHOW_AHEAD passable words, hopping over one word that did not pass when the next one
+      // does. Waiting for a clear word made lighting come in bursts on a phone mic. At stop these
+      // words get their verdict on the slip rules alone (un-lighting them instead took back words the
+      // reciter had really said, and a resume then marked them skipped), so SHOW_AHEAD stays small:
+      // other speech right after the reciter can pass that many words.
+      if (showOnly && trust() >= SHOW_TRUST) {
+        for (let i = 0; i < SHOW_AHEAD && out < n; i++) {
+          if (heardAs(out) >= 1) out++;
+          else if (i + 1 < SHOW_AHEAD && out + 1 < n && heardAs(out + 1) >= 1) { out += 2; i++; }
+          else break;
+        }
+      }
       return out;
     };
 
