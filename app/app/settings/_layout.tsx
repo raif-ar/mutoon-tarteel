@@ -18,7 +18,7 @@ export default function SettingsStack() {
         name="index"
         options={{
           title: "Settings",
-          ...doneHeaderItem(() => router.back()),
+          ...doneHeaderItem(() => router.back(), t.c.accent),
         }}
       />
       <Stack.Screen name="listening-check" options={{ title: "Check listening" }} />

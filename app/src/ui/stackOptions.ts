@@ -35,7 +35,7 @@ export function detailOptions(title: string): Options {
  * The Settings button every tab shows in its navigation bar: a native bar
  * button (SF Symbol gear), so it has the system's size, glass and hit area.
  */
-export function settingsHeaderItem(open: () => void): Options {
+export function settingsHeaderItem(open: () => void, tint?: string): Options {
   return {
     unstable_headerRightItems: () => [
       {
@@ -43,6 +43,7 @@ export function settingsHeaderItem(open: () => void): Options {
         label: "Settings",
         icon: { type: "sfSymbol", name: "gearshape" },
         accessibilityLabel: "Settings",
+        tintColor: tint,
         onPress: open,
       },
     ],
@@ -50,10 +51,11 @@ export function settingsHeaderItem(open: () => void): Options {
 }
 
 /** A native "Done" bar button that closes a sheet. */
-export function doneHeaderItem(close: () => void): Options {
+export function doneHeaderItem(close: () => void, tint?: string): Options {
   return {
     unstable_headerRightItems: () => [
-      { type: "button", label: "Done", variant: "done", onPress: close },
+      // The app's emerald, not the system blue, so it matches every other control.
+      { type: "button", label: "Done", variant: "done", tintColor: tint, onPress: close },
     ],
   };
 }

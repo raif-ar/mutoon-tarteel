@@ -47,7 +47,7 @@ export default function LibraryScreen() {
       <Stack.Screen
         options={{
           title: "Library",
-          ...settingsHeaderItem(() => router.push("/settings")),
+          ...settingsHeaderItem(() => router.push("/settings"), t.c.accent),
           headerSearchBarOptions: {
             placeholder: "Search the mutoon",
             onChangeText: (e) => setQuery(e.nativeEvent.text),

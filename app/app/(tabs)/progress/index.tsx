@@ -50,7 +50,7 @@ export default function ProgressScreen() {
   return (
     <>
       <Stack.Screen
-        options={{ title: "Progress", ...settingsHeaderItem(() => router.push("/settings")) }}
+        options={{ title: "Progress", ...settingsHeaderItem(() => router.push("/settings"), t.c.accent) }}
       />
       <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={s.content}>
         {stats ? (

@@ -139,7 +139,7 @@ export default function TodayScreen() {
       <Stack.Screen
         options={{
           title: "Today",
-          ...settingsHeaderItem(() => router.push("/settings")),
+          ...settingsHeaderItem(() => router.push("/settings"), t.c.accent),
         }}
       />
       <ScrollView style={s.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={s.content}>
