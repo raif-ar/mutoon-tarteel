@@ -87,6 +87,12 @@ export function ReciteToolbar({
             />
           </Pressable>
 
+        </View>
+
+        <View style={styles.orbGap} />
+
+        <View style={[styles.side, styles.sideEnd]}>
+          {/* Accuracy lives on the summary; the bar keeps only what you use while reciting. */}
           <Pressable
             style={({ pressed }) => [styles.sideBtn, pressed && styles.pressed]}
             onPress={onPeek}
@@ -95,22 +101,6 @@ export function ReciteToolbar({
           >
             <Symbol name="lightbulb" size={20} color={t.c.label} />
           </Pressable>
-        </View>
-
-        <View style={styles.orbGap} />
-
-        <View style={[styles.side, styles.sideEnd]}>
-          {/* accuracy */}
-          <Text
-            style={[styles.accuracy, elapsedSec === 0 && styles.accuracyIdle]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.75}
-            maxFontSizeMultiplier={scaleCap.control}
-            accessibilityLabel={`Accuracy ${accuracyPct.toFixed(1)} percent`}
-          >
-            {accuracyPct.toFixed(1)}%
-          </Text>
 
           {/* finish */}
           <Pressable
@@ -164,8 +154,8 @@ const useStyles = makeStyles((t) => ({
     alignItems: "center",
     paddingHorizontal: t.space.xxs,
   },
-  side: { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0 },
-  sideEnd: { justifyContent: "flex-end", gap: t.space.sm, paddingRight: t.space.xs },
+  side: { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0, gap: t.space.xs, paddingLeft: t.space.xs },
+  sideEnd: { justifyContent: "flex-end", gap: t.space.xs, paddingRight: t.space.xs },
   orbGap: { width: 84 },
   orbLayer: {
     position: "absolute",
