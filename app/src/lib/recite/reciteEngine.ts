@@ -18,7 +18,8 @@ import { createPcmAudioSource, rmsOfPcm16, type PcmAudioSource } from "./audioCa
 import type { Listener } from "./listener/listener";
 import { LISTENER_FRAME_MS, openListener } from "./nativeListener";
 import { bestPenalty, makeGopVocab, type GopVocab } from "./gop";
-import { fold, heardToArabic, PhonemeAligner, type AlignerUpdate } from "./phonemeAlign";
+import { fold, heardToArabic, PhonemeAligner, skeleton, type AlignerUpdate, type HeardPhoneme } from "./phonemeAlign";
+import { findStrays, type JudgedSpan } from "./strays";
 import { lineWordPhonemes } from "./phonemize";
 import type { ReciteEngineState, Slip } from "./types";
 
@@ -54,6 +55,11 @@ export class ReciteEngine {
   private lines: FlatLineRef[] = [];
   private words: SessionWordRef[] = [];
   private aligner: PhonemeAligner | null = null;
+  /** Skeletons of the session words, for finding words said from elsewhere (see strays.ts). */
+  private skels: string[] = [];
+  /** This listening run's heard phonemes and judged words, looked over at stop for words from elsewhere. */
+  private runTokens: HeardPhoneme[] = [];
+  private runSpans: JudgedSpan[] = [];
   private listener: Listener | null = null;
   private listeners = new Set<ReciteEngineListener>();
   /** Serializes model work: frames are pushed strictly in arrival order. */
@@ -114,6 +120,7 @@ export class ReciteEngine {
     this.words = flattenSessionWords(lines);
     const phonemes: string[] = [];
     for (const l of lines) phonemes.push(...lineWordPhonemes(l.line.words));
+    this.skels = phonemes.map((p) => skeleton(p));
     this.aligner = new PhonemeAligner(phonemes, {
       findStart: options.startAnywhere === true,
       verifySlip: (skeleton, from, to) => {
@@ -175,6 +182,8 @@ export class ReciteEngine {
       this.listener = await this.open();
       if (run !== this.run) return;
       aligner.resetTo(this.state.wordCursor);
+      this.runTokens = [];
+      this.runSpans = [];
       const save = await getSettings().then((s) => s.saveRecordings === "1").catch(() => false);
       this.recording = save ? new RecordingRun(this.lines, this.state.wordCursor) : null;
       const now = Date.now();
@@ -244,6 +253,7 @@ export class ReciteEngine {
       try {
         const rest = await listener.end();
         for (const t of rest) this.heardSinceLog += t.p;
+        this.runTokens.push(...rest);
         this.recording?.addPhonemes(rest.map((t) => t.p).join(""));
         this.apply(aligner.push(rest, listener.frames));
         const final = aligner.finish(listener.frames);
@@ -261,14 +271,33 @@ export class ReciteEngine {
     }
     this.run++;
     this.listener = null;
-    if (this.recording) {
-      const recording = this.recording;
-      this.recording = null;
+    // Words from another place of the matn said in between (a similar line carried on): looked for
+    // after stopping returns, then logged and kept with the recording. Not shown as slips yet.
+    const recording = this.recording;
+    this.recording = null;
+    const tokens = this.runTokens;
+    const spans = this.runSpans;
+    const skels = this.skels;
+    const endCursor = this.state.wordCursor;
+    this.runTokens = [];
+    this.runSpans = [];
+    setTimeout(() => {
+      try {
+        const strays = findStrays(tokens, spans, skels);
+        if (strays.length) {
+          reciteLog.listen("strays", {
+            s: strays.map((x) => `${x.afterWord}>${x.word}:${heardToArabic(x.heard)}@${x.fromFrame * LISTENER_FRAME_MS}ms`),
+          });
+          recording?.addStrays(strays);
+        }
+      } catch (e) {
+        reciteLog.error("listen.strays", { message: e instanceof Error ? e.message : String(e) });
+      }
       // Written in the background: stopping must not wait for a large file.
-      void recording.save(this.state.wordCursor).then((uri) => {
+      void recording?.save(endCursor).then((uri) => {
         if (uri) reciteLog.session("recording", { file: uri.split("/").pop() });
       });
-    }
+    }, 0);
     this.patch({ isListening: false, isPreparing: false, stuckHint: false, inputLevel: 0, lowInput: false });
     if (this.heardSinceLog) {
       // The sounds since the last "heard" line, so a short attempt is in the log too.
@@ -339,6 +368,7 @@ export class ReciteEngine {
       if (run !== this.run) return;
       const t1 = Date.now();
       for (const t of tokens) this.heardSinceLog += t.p;
+      this.runTokens.push(...tokens);
       this.recording?.addPhonemes(tokens.map((t) => t.p).join(""));
       this.apply(aligner.push(tokens, listener.frames));
       const t2 = Date.now();
@@ -369,6 +399,7 @@ export class ReciteEngine {
 
   private apply(update: AlignerUpdate): void {
     this.recording?.addVerdicts(update.verdicts);
+    for (const v of update.verdicts) this.runSpans.push({ index: v.index, startFrame: v.startFrame, endFrame: v.endFrame });
     if (this.listenStartMs > 0) {
       for (const v of update.verdicts) {
         const shown = this.shownAtMs.get(v.index);

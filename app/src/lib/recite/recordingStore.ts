@@ -10,6 +10,7 @@
  */
 import type { FlatLineRef } from "../../types/content";
 import { ASR_SAMPLE_RATE } from "./audioCapture";
+import type { Stray } from "./strays";
 
 const DIR = "recordings";
 /** Runs shorter than this are not worth keeping (a tap on the mic and straight off). */
@@ -54,6 +55,7 @@ export class RecordingRun {
   private samples = 0;
   private verdicts: RecordedVerdict[] = [];
   private heard = "";
+  private strays: Stray[] = [];
   private readonly startedAt = new Date();
 
   /** `fromWord`: the session word the run started at (the engine's cursor). */
@@ -71,6 +73,10 @@ export class RecordingRun {
 
   addVerdicts(vs: RecordedVerdict[]): void {
     for (const v of vs) this.verdicts.push({ index: v.index, ok: v.ok, kind: v.kind, heard: v.heard, startFrame: v.startFrame, endFrame: v.endFrame });
+  }
+
+  addStrays(strays: Stray[]): void {
+    this.strays.push(...strays);
   }
 
   /** Write the WAV and its sidecar. Never throws: a recording that cannot be saved is skipped. */
@@ -97,6 +103,7 @@ export class RecordingRun {
         words,
         heard: this.heard,
         verdicts: this.verdicts,
+        strays: this.strays,
       };
       await fs.writeAsStringAsync(`${base}.wav`, toBase64(wav(this.chunks, this.samples)), { encoding: "base64" });
       await fs.writeAsStringAsync(`${base}.json`, JSON.stringify(sidecar));
