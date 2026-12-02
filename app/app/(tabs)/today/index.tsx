@@ -103,7 +103,9 @@ export default function TodayScreen() {
     haptic.tap();
     router.push({
       pathname: "/matn/[id]/recite",
-      params: { ...reciteParams(next.matn.id, startLine, next.matn.totalLines - 1) },
+      // The whole matn, from wherever the reciter begins: the engine finds the
+      // place, so a session never has to start at the suggested line.
+      params: { ...reciteParams(next.matn.id, 0, next.matn.totalLines - 1), anywhere: "1" },
     });
   };
 
