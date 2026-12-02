@@ -58,6 +58,8 @@ const { makeGopVocab, bestPenalty } = await loadTs("src/lib/recite/gop.ts");
 const GOP_MAX = flagVal("gop", 1.8);
 /** A word that passed the rules with a consonant heard as another goes red above this (0 = check off). */
 const SUSPECT_MIN = flagVal("suspect", 2.1);
+const SURE_ABOVE = flagVal("sure", 3.0);
+const MIN_CONF = flagVal("conf", 0.82);
 const { createListener } = await loadTs("src/lib/recite/listener/listener.ts");
 
 // ---- the listener: the app's own listener code on onnxruntime-node ----
@@ -106,7 +108,6 @@ async function hear(wav) {
   const gv = makeGopVocab(listener.symbols, fold);
   tokens.verify = (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv) > GOP_MAX;
   tokens.penalty = (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv);
-  tokens.suspect = SUSPECT_MIN > 0 ? (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv) > SUSPECT_MIN : null;
   return { tokens, frames: Math.ceil((samples.length / 16000) * 1000 / FRAME_MS) };
 }
 
@@ -118,7 +119,7 @@ const lineById = Object.fromEntries(lines.map((l) => [l.id, l]));
 function runSession(tokens, frames, lineIds, opts = {}) {
   const words = [], phon = [];
   for (const id of lineIds) { const l = lineById[id]; const ph = lineWordPhonemes(l.words); l.words.forEach((w, i) => { words.push({ w, line: id }); phon.push(ph[i]); }); }
-  const al = new PhonemeAligner(phon, { ...(THRESHOLD ? { threshold: THRESHOLD } : {}), ...(flags.has("--no-evidence") ? { requireEvidence: false } : {}), ...(tokens.verify && !flags.has("--no-gop") ? { verifySlip: tokens.verify, suspectSlip: tokens.suspect } : {}), ...opts });
+  const al = new PhonemeAligner(phon, { ...(THRESHOLD ? { threshold: THRESHOLD } : {}), ...(flags.has("--no-evidence") ? { requireEvidence: false } : {}), ...(tokens.verify && !flags.has("--no-gop") ? { wordPenalty: tokens.penalty, clearBelow: GOP_MAX, suspectAbove: SUSPECT_MIN > 0 ? SUSPECT_MIN : Infinity, sureAbove: SUSPECT_MIN > 0 ? SURE_ABOVE : Infinity, minWrongConf: MIN_CONF, earlyOpen: !flags.has("--early-closed") } : {}), ...opts });
   if (process.env.DEBUG_ALIGN) al.debug = (d) => { if (d.mode !== "live") console.log("   ", JSON.stringify(d)); };
   const verdicts = [];
   /** Frame at which each word was first shown as recited (the on-screen cursor passed it). */
@@ -182,10 +183,22 @@ const isV = (c) => "\u064e\u064f\u0650".includes(c);
 async function pass(wav, skip) {
   const h = await hear(wav);
   const ev = new Map();
-  const al = new PhonemeAligner(phon, { findStart: true, verifySlip: h.tokens.verify, suspectSlip: h.tokens.suspect });
+  const al = new PhonemeAligner(phon, { findStart: true, wordPenalty: h.tokens.penalty, clearBelow: GOP_MAX, suspectAbove: SUSPECT_MIN > 0 ? SUSPECT_MIN : Infinity, sureAbove: SUSPECT_MIN > 0 ? SURE_ABOVE : Infinity, minWrongConf: MIN_CONF, earlyOpen: !flags.has("--early-closed") });
   al.debug = (d) => { for (let k = 0; k < d.commitCount; k++) { const w = d.words[k]; if (w) ev.set(w.index, w); } };
   let k = 0; const verdicts = [];
-  for (const p of h.tokens.pushes) { const u = al.push(h.tokens.slice(k, p.n), p.now); k = p.n; verdicts.push(...u.verdicts); }
+  /** Audio time (s) at which each word first showed red: early (lit, not judged yet) or by its verdict. */
+  const redAt = new Map();
+  /** Audio time (s) at which each word lit up. */
+  const litAt = new Map();
+  for (const p of h.tokens.pushes) {
+    const u = al.push(h.tokens.slice(k, p.n), p.now); k = p.n; verdicts.push(...u.verdicts);
+    // Lit as the app lights words: by the aligner's cursor, and ahead of it from the listener's look-ahead.
+    let cur = u.cursor;
+    if (p.peek?.length) cur = Math.max(cur, al.peekCursor(p.peek, p.now));
+    for (let i = litAt.size ? Math.max(...litAt.keys()) + 1 : 0; i < cur; i++) litAt.set(i, p.audio * 0.04);
+    for (const i of u.early) if (!redAt.has(i)) redAt.set(i, p.audio * 0.04);
+    for (const v of u.verdicts) if (!v.ok && !redAt.has(v.index)) redAt.set(v.index, p.audio * 0.04);
+  }
   verdicts.push(...al.finish(h.frames + 8).verdicts);
   const rows = new Map();
   for (const v of verdicts) {
@@ -195,13 +208,15 @@ async function pass(wav, skip) {
     const pen = v.startFrame >= 0 && to >= from ? h.tokens.penalty(al.skels[v.index], from, to) : NaN;
     const prev = rows.get(v.index);
     // A word that was red at any point counts as caught.
-    rows.set(v.index, { i: v.index, ok: v.ok, err: v.err, consBad: v.consBad, cons: v.cons, heard: v.heard, pen, wasRed: !v.ok || prev?.wasRed === true, first: prev?.first ?? { ok: v.ok, heard: v.heard } });
+    rows.set(v.index, { i: v.index, ok: v.ok, conf: v.conf, err: v.err, consBad: v.consBad, cons: v.cons, heard: v.heard, pen, inkFor: !v.ok && redAt.has(v.index) && litAt.has(v.index) ? Math.max(0, redAt.get(v.index) - litAt.get(v.index)) : NaN, redAfter: !v.ok && redAt.has(v.index) && v.endFrame >= 0 ? redAt.get(v.index) - (v.endFrame + 1) * 0.04 : NaN, wasRed: !v.ok || prev?.wasRed === true, first: prev?.first ?? { ok: v.ok, heard: v.heard } });
   }
+  // Words that showed red early and then got an ok verdict: a red flash on a word that was fine.
+  rows.flashed = [...redAt.keys()].filter((i) => rows.get(i)?.ok && !rows.get(i)?.wasRed && i <= lastWord);
   return rows;
 }
 const clean = await pass(arg("clean"), new Set(marks.cleanSlips ?? []));
 const wrong = await pass(arg("wrong"), new Set(marks.otherSlips ?? []));
-const fmt = (r) => r ? `${r.ok ? "ok " : "RED"} err${r.err.toFixed(2)} cons${r.consBad.toFixed(1)}/${r.cons} pen${Number.isNaN(r.pen) ? "  - " : r.pen.toFixed(2)} heard=${heardToArabic(r.heard) || "(nothing)"}` : "not judged";
+const fmt = (r) => r ? `${r.ok ? "ok " : "RED"} err${r.err.toFixed(2)} cons${r.consBad.toFixed(1)}/${r.cons} pen${Number.isNaN(r.pen) ? "  - " : r.pen.toFixed(2)} conf${(r.conf ?? 0).toFixed(2)} heard=${heardToArabic(r.heard) || "(nothing)"}` : "not judged";
 console.log("\nMarked words (said wrong on purpose)       wrong pass  |  clean pass");
 let caught = 0;
 for (const [i, said] of [...marked].sort((a, b) => a[0] - b[0])) {
@@ -209,6 +224,13 @@ for (const [i, said] of [...marked].sort((a, b) => a[0] - b[0])) {
   if (w && w.wasRed) caught++;
   console.log(`${i} ${words[i]} -> ${said}\n    wrong: ${w && w.ok && w.wasRed ? `red first (heard ${heardToArabic(w.first.heard)}), then said again: ` : ""}${fmt(w)}\n    clean: ${fmt(clean.get(i))}`);
 }
+{
+  const d = [...marked.keys()].map((i) => wrong.get(i)?.redAfter).filter((x) => x !== undefined && !Number.isNaN(x)).sort((x, y) => x - y);
+  const f = [...marked.keys()].map((i) => wrong.get(i)?.inkFor).filter((x) => x !== undefined && !Number.isNaN(x)).sort((x, y) => x - y);
+  if (f.length) console.log(`\nA marked word shows as recited before it turns red for: median ${f[Math.floor(f.length / 2)].toFixed(1)} s, longest ${f[f.length - 1].toFixed(1)} s; red at once: ${f.filter((x) => x === 0).length} of ${f.length}`);
+  if (d.length) console.log(`\nA marked word turns red after it ended: median ${d[Math.floor(d.length / 2)].toFixed(1)} s, slowest ${d[d.length - 1].toFixed(1)} s (${d.length} words)`);
+}
+console.log(`Showed red early, then judged fine (a red flash): ${clean.flashed.length} on the clean pass${clean.flashed.length ? " (" + clean.flashed.map((i) => words[i]).join("، ") + ")" : ""}, ${wrong.flashed.length} on the wrong pass${wrong.flashed.length ? " (" + wrong.flashed.map((i) => words[i]).join("، ") + ")" : ""}`);
 const cleanReds = [...clean.values()].filter((r) => !r.ok);
 const otherReds = [...wrong.values()].filter((r) => !r.ok && !marked.has(r.i));
 console.log(`\nWith today's rules: ${caught}/${marked.size} marked words red; false reds: ${cleanReds.length}/${clean.size} on the clean pass, ${otherReds.length} on unmarked words of the wrong pass`);

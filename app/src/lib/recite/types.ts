@@ -53,4 +53,11 @@ export interface ReciteEngineState {
    * they have reached again, while `wordCursor` stays at the furthest word.
    */
   positionWord: number;
+  /**
+   * Words that are lit but not judged yet and would be called wrong if judged now (session word
+   * indexes, below wordCursor). Draw them red at once: a wrong word otherwise shows as recited
+   * for a second or two before its verdict. Not slips: do not count, announce or store them. About
+   * a second later the word either appears in `mistakes` or simply leaves this list.
+   */
+  earlyWrong: number[];
 }

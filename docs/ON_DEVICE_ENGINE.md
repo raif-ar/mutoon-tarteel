@@ -150,19 +150,36 @@ Run it with `node scripts/recite-marked.mjs --clean=<wav> --wrong=<wav> --marks=
 - **What it showed.** The listener heard most of the wrong words as they were said. The slip rules let them
   pass: a word is a slip only when over half of it is off or most consonants are wrong, so one swapped
   consonant in a longer word passes. The rules alone caught 3 of 13.
-- **The stricter check (`suspectSlip`).** A word that passed, in which a consonant was heard as another
-  consonant (near misses between two consonants count) or a consonant was heard that belongs to no expected
-  sound, is scored against the listener's raw frames (`gop.ts`). Expected word worse than `SUSPECT_MIN` (2.1
-  nats per sound): slip. Not for the first word after a (re)start, an undecoded word, or the last word at
-  stop with nothing heard after it (cut short). Lighting is untouched: the word lights, then turns red.
-- **Result.** 11 of 13 caught; 1 false red in 144 words on the clean pass, the same word as before (تدغم
-  heard as تطع). Missed: عين as غين (heard as عين) and تلا as كان (heard as تنا both times). On an older
-  unlabelled session it adds 2 reds that are probably false (الكمال heard كرل, كررنه heard كثرنه). No
-  threshold separates those from the marked words (marked 2.15 to 5.6, those two 2.5 and 2.7), so this is a
-  trade: about one or two more wrong reds per page for most close mistakes caught. Gate unchanged: 0 false
-  reds in 188, 8 of 8 planted.
-- **One pair is not a tuning set.** One voice, one sitting, 13 words. Re-run the script on every new marked
-  pair before trusting the number.
+- **The second opinion (`wordPenalty`, `stands` in phonemeAlign.ts).** The aligner asks how badly the
+  expected word fits the listener's raw frames (`gop.ts`, nats per sound) and decides:
+  - a slip by the rules is cleared when the expected word still fits (`clearBelow` 1.8);
+  - a "wrong" verdict needs sounds the listener was sure of (`minWrongConf` 0.82, mean confidence of the
+    word's heard sounds) or a very bad fit (`sureAbove` 3.0). Rushed or mumbled words come out garbled at low
+    confidence (تدغم as تطع, إدغام as دن: 0.55 to 0.80); a different word said clearly scores 0.84 and up;
+  - a word that passed the rules, in which a consonant was heard as another consonant (near misses between
+    two consonants count, ل heard as ن does not) or a consonant was heard that belongs to no expected sound,
+    is a slip above `suspectAbove` 2.1 with sure sounds, or above `sureAbove` regardless.
+  Not for the first word after a (re)start, an undecoded word, or the last word at stop with nothing heard
+  after it (cut short).
+- **Red at once (`update.early`, `state.earlyWrong`).** A wrong word used to light as recited and turn red
+  one to two seconds later, at its verdict. Words that are lit, not judged yet, and would be called wrong now
+  are reported on every pass; the engine lists them in `state.earlyWrong`, apart from `mistakes`. On the 40-line pass half the caught
+  words are red the moment they light, the rest within 0.5 s. An early red can go away again (0 to 2
+  words a session on the recordings so far). The list is emptied at stop and they are never counted or stored.
+- **Results (2026-12-02, one voice, phone mic).**
+
+  | Recording | Marked caught | Wrong reds on unmarked words |
+  |---|---|---|
+  | Pair 1: 13 swaps, lines 12 to 27 (rules were tuned on this) | 11 of 13 | clean pass 0 of 144 |
+  | Pair 2: 19 swaps, lines 12 to 40 (not tuned on) | 14 of 19, 2 of the misses heard exactly as written | clean pass 2 of 180 (أن and وراء swallowed in fast recitation, shown as skipped), 1 on the marked pass (إن, same) |
+  | Clean session, build 27 | | 0 of 144 |
+  | Older unlabelled session | | 2 of 144 (الكمال heard كرل, كررنه heard كثرنه, both at high confidence) |
+
+  Before any of this the rules alone caught 3 of 13 on pair 1. Real misses: عين as غين (the listener does not
+  tell them apart), تلا as كان on pair 1 (heard تنا), أقسام on pair 2 (confidence 0.74, fit 2.3), الفاطم on
+  pair 2 (fit 2.0). Gate unchanged: 0 false reds in 188, 8 of 8 planted.
+- **Small sets.** Two pairs, one voice, one evening. Re-run the script on every new marked pair before
+  moving a threshold. The marks files sit beside the recordings (gitignored).
 
 Going back:
 

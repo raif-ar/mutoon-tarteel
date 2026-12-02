@@ -31,23 +31,15 @@ const LOW_INPUT_RMS = 0.01;
 const LOW_INPUT_AFTER_MS = 15000;
 /** Quiet for this long is a pause: the "stuck" hint waits for sound (was the low-input time, 3 s). */
 const QUIET_AFTER_MS = 3000;
+const NO_EARLY: number[] = [];
 const EMIT_DEBOUNCE_MS = 50;
 const TICK_MS = 500;
 const HEARD_LOG_EVERY_MS = 4000;
 /**
- * A word goes red only if the expected word also scores badly in the listener's raw frames: more
- * than this penalty per sound (see gop.ts). On Raif's 3-minute session with deliberate mistakes it
- * cleared 3 of 5 likely mishearings and kept both likely real slips (2.2, 2.3); planted slips in the
- * gate score 4.9 and 6.5.
+ * Second opinion before a verdict: the aligner asks how badly the expected word fits the listener's
+ * raw frames (gop.ts) and decides with its own thresholds (clearBelow, suspectAbove, sureAbove,
+ * minWrongConf in phonemeAlign.ts). The penalty asked for is logged with each word.
  */
-const GOP_MAX = 1.8;
-/**
- * A word that passed the slip rules but had a consonant heard as a different one goes red when the
- * expected word scores worse than this in the raw frames. On Raif's scripted pair (2026-12-02: one
- * clean pass, one with 13 planned close mistakes) the rules alone caught 3 of 13; with this, see
- * docs/ON_DEVICE_ENGINE.md for the count and the false reds it costs.
- */
-const SUSPECT_MIN = 2.1;
 
 export interface ReciteEngineDeps {
   /** Audio source (the microphone by default; a file source in dev). */
@@ -116,6 +108,7 @@ export class ReciteEngine {
     startWord: 0,
     readThrough: 0,
     positionWord: 0,
+    earlyWrong: NO_EARLY,
   };
 
   constructor(deps: ReciteEngineDeps = {}) {
@@ -136,21 +129,11 @@ export class ReciteEngine {
     this.skels = phonemes.map((p) => skeleton(p));
     this.aligner = new PhonemeAligner(phonemes, {
       findStart: options.startAnywhere === true,
-      verifySlip: (skeleton, from, to) => {
+      wordPenalty: (skeleton, from, to) => {
         const listener = this.listener;
-        if (!listener) return true;
-        if (!this.gopVocab) this.gopVocab = makeGopVocab(listener.symbols, fold);
-        const penalty = bestPenalty(listener.logProbs(from, to), skeleton, this.gopVocab);
-        if (penalty <= GOP_MAX) reciteLog.listen("cleared", { skeleton, penalty: Number(penalty.toFixed(2)) });
-        return penalty > GOP_MAX;
-      },
-      suspectSlip: (skeleton, from, to) => {
-        const listener = this.listener;
-        if (!listener) return false;
+        if (!listener) return Number.NaN;
         this.gopVocab ??= makeGopVocab(listener.symbols, fold);
-        const penalty = bestPenalty(listener.logProbs(from, to), skeleton, this.gopVocab);
-        if (penalty > SUSPECT_MIN) reciteLog.listen("caught", { skeleton, penalty: Number(penalty.toFixed(2)) });
-        return penalty > SUSPECT_MIN;
+        return bestPenalty(listener.logProbs(from, to), skeleton, this.gopVocab);
       },
     });
     this.readFloor = 0;
@@ -160,6 +143,7 @@ export class ReciteEngine {
       wordCursor: 0,
       readThrough: 0,
       positionWord: 0,
+      earlyWrong: NO_EARLY,
       totalWords: this.words.length,
       lineIndex: 0,
       wordIndex: 0,
@@ -306,7 +290,7 @@ export class ReciteEngine {
         if (uri) reciteLog.session("recording", { file: uri.split("/").pop() });
       });
     }
-    this.patch({ isListening: false, isPreparing: false, stuckHint: false, inputLevel: 0, lowInput: false });
+    this.patch({ isListening: false, isPreparing: false, stuckHint: false, inputLevel: 0, lowInput: false, earlyWrong: NO_EARLY });
     if (this.heardSinceLog) {
       // The sounds since the last "heard" line, so a short attempt is in the log too.
       reciteLog.listen("heard", { p: this.heardSinceLog, cursor: this.state.wordCursor });
@@ -344,6 +328,7 @@ export class ReciteEngine {
       ...this.state,
       wordCursor: target,
       ...this.position(target),
+      earlyWrong: NO_EARLY,
       stuckHint: false,
     };
     this.lastAdvanceMs = Date.now();
@@ -443,7 +428,7 @@ export class ReciteEngine {
     }
     if (update.verdicts.length > 0) {
       // What was heard for every judged word: the only way to see later why a word went red or green.
-      reciteLog.listen("words", { cursor: update.cursor, v: update.verdicts.map((v) => `${v.index}:${v.ok ? "ok" : v.kind ?? "wrong"}:${v.err.toFixed(2)}:${v.heard}`) });
+      reciteLog.listen("words", { cursor: update.cursor, v: update.verdicts.map((v) => `${v.index}:${v.ok ? "ok" : v.kind ?? "wrong"}:${v.err.toFixed(2)}:${v.heard}${v.penalty === undefined ? "" : `:p${v.penalty.toFixed(2)}c${v.conf.toFixed(2)}`}`) });
     }
     let { mistakes } = this.state;
     for (const v of update.verdicts) {
@@ -461,6 +446,11 @@ export class ReciteEngine {
       mistakes = [...mistakes, slip].sort((a, b) => a.globalWordIndex - b.globalWordIndex);
       reciteLog.mistake({ word: v.index, kind: slip.kind, expected: slip.expectedWord, heard: slip.heard, err: Number(v.err.toFixed(2)), atMs: v.atFrame * LISTENER_FRAME_MS });
     }
+    // Words lit but not judged yet that would be called wrong now: for showing them red at once.
+    // Kept apart from `mistakes` (they are not verdicts, and may leave the list again).
+    const judged = new Set(mistakes.map((m) => m.globalWordIndex));
+    const early = update.early.filter((i) => !judged.has(i));
+    const earlyWrong = early.length === this.state.earlyWrong.length && early.every((x, i) => x === this.state.earlyWrong[i]) ? this.state.earlyWrong : early;
     if (update.startWord !== this.state.startWord && update.startWord >= 0) {
       // Found where the reciter started: the cursor jumps there (words before it stay unrecited).
       reciteLog.cursor("start", { word: update.startWord });
@@ -472,7 +462,7 @@ export class ReciteEngine {
     // The reciter went back over earlier lines on their own: the highlight follows them there.
     const positionWord = Math.min(cursor, Math.max(Math.max(0, this.state.startWord), update.position));
     if (positionWord !== this.state.positionWord && positionWord < cursor) reciteLog.cursor("back", { word: positionWord, cursor });
-    if (cursor === this.state.wordCursor && mistakes === this.state.mistakes && positionWord === this.state.positionWord) return;
+    if (cursor === this.state.wordCursor && mistakes === this.state.mistakes && positionWord === this.state.positionWord && earlyWrong === this.state.earlyWrong) return;
     const advanced = cursor !== this.state.wordCursor;
     if (advanced) {
       this.lastAdvanceMs = Date.now();
@@ -486,6 +476,7 @@ export class ReciteEngine {
       wordCursor: cursor,
       ...this.position(cursor),
       positionWord,
+      earlyWrong,
       mistakes,
       stuckHint: advanced ? false : this.state.stuckHint,
     };

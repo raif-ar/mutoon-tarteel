@@ -63,6 +63,8 @@ const { makeGopVocab, bestPenalty } = await loadTs("src/lib/recite/gop.ts");
 const GOP_MAX = flagVal("gop", 1.8);
 /** A word that passed the rules with a consonant heard as another goes red above this (0 = check off). */
 const SUSPECT_MIN = flagVal("suspect", 2.1);
+const SURE_ABOVE = flagVal("sure", 3.0);
+const MIN_CONF = flagVal("conf", 0.82);
 const { createListener } = await loadTs("src/lib/recite/listener/listener.ts");
 
 // ---- the listener: the app's own listener code on onnxruntime-node ----
@@ -111,7 +113,6 @@ async function hear(wav) {
   const gv = makeGopVocab(listener.symbols, fold);
   tokens.verify = (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv) > GOP_MAX;
   tokens.penalty = (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv);
-  tokens.suspect = SUSPECT_MIN > 0 ? (skel, from, to) => bestPenalty(listener.logProbs(from, to), skel, gv) > SUSPECT_MIN : null;
   return { tokens, frames: Math.ceil((samples.length / 16000) * 1000 / FRAME_MS) };
 }
 
@@ -123,7 +124,7 @@ const lineById = Object.fromEntries(lines.map((l) => [l.id, l]));
 function runSession(tokens, frames, lineIds, opts = {}) {
   const words = [], phon = [];
   for (const id of lineIds) { const l = lineById[id]; const ph = lineWordPhonemes(l.words); l.words.forEach((w, i) => { words.push({ w, line: id }); phon.push(ph[i]); }); }
-  const al = new PhonemeAligner(phon, { ...(THRESHOLD ? { threshold: THRESHOLD } : {}), ...(flags.has("--no-evidence") ? { requireEvidence: false } : {}), ...(tokens.verify && !flags.has("--no-gop") ? { verifySlip: tokens.verify, suspectSlip: tokens.suspect } : {}), ...opts });
+  const al = new PhonemeAligner(phon, { ...(THRESHOLD ? { threshold: THRESHOLD } : {}), ...(flags.has("--no-evidence") ? { requireEvidence: false } : {}), ...(tokens.verify && !flags.has("--no-gop") ? { wordPenalty: tokens.penalty, clearBelow: GOP_MAX, suspectAbove: SUSPECT_MIN > 0 ? SUSPECT_MIN : Infinity, sureAbove: SUSPECT_MIN > 0 ? SURE_ABOVE : Infinity, minWrongConf: MIN_CONF } : {}), ...opts });
   if (process.env.DEBUG_ALIGN) al.debug = (d) => { if (d.mode !== "live") console.log("   ", JSON.stringify(d)); };
   const verdicts = [];
   /** Frame at which each word was first shown as recited (the on-screen cursor passed it). */
