@@ -403,7 +403,7 @@ const endings = { cases: 0, finished: 0, reds: 0, notFollowed: 0, selfCases: 0, 
 
 // (g) the reciter is followed well, stops reciting, and other speech carries on with the mic open.
 console.log("## followed well, then other speech");
-const afterLock = { leaked: 0, judged: 0, words: 0 };
+const afterLock = { leaked: 0, judged: 0, words: 0, lit: 0, litMax: 0 };
 {
   const ids = manifest.cases.map((c) => c.lineId);
   const unrecorded = lines.map((l) => l.id).filter((id) => !ids.includes(id));
@@ -415,8 +415,11 @@ const afterLock = { leaked: 0, judged: 0, words: 0 };
     const real = ids.slice(0, split).reduce((a, id) => a + lineById[id].words.length, 0);
     const leaked = Math.max(0, r.cursor - real);
     const judged = r.verdicts.filter((v) => v.index >= real).length;
+    // Lit while listening (the shown cursor may run a little ahead of the evidence), unlit again at stop.
+    const lit = Math.max(0, r.liveCursor - real);
+    afterLock.lit += lit; afterLock.litMax = Math.max(afterLock.litMax, lit);
     afterLock.leaked += leaked; afterLock.judged += judged; afterLock.words += r.words.length - real;
-    console.log(`after ${split} recited lines: ${leaked} of ${r.words.length - real} unrecited words shown, ${judged} judged (cursor ${r.cursor}, real ${real})`);
+    console.log(`after ${split} recited lines: ${leaked} of ${r.words.length - real} unrecited words shown, ${judged} judged, ${lit} lit while listening (cursor ${r.cursor}, real ${real})`);
     if (VERBOSE && (leaked || judged)) console.log(`  ${show(r)}`);
   }
 }
@@ -561,7 +564,7 @@ if (talkOver.on) console.log(`someone talking 15 dB under the recitation: ${talk
   console.log(`start anywhere in the whole matn: ${anywhere.found} of ${anywhere.cases} lines found (${anywhere.late} of them one or two words into the line, ${anywhere.wrongPlace} at a wrong place), ${anywhere.reds} reds; found after median ${fa[Math.floor(fa.length / 2)] ?? "-"} ms of audio; other speech: ${anywhere.garbageFound} of ${anywhere.garbage} found a place, ${anywhere.garbageShown} words shown`);
 }
 console.log(`one-line sessions that finish by themselves two seconds after the last word: ${endings.selfFinished} of ${endings.selfCases}`);
-console.log(`followed well, then other speech: ${afterLock.leaked} of ${afterLock.words} unrecited words shown, ${afterLock.judged} judged (gate: at most one per case, the word let through early, which gets its verdict at stop)`);
+console.log(`followed well, then other speech: ${afterLock.leaked} of ${afterLock.words} unrecited words shown, ${afterLock.judged} judged ; at most ${afterLock.litMax} lit in a case while listening (gate: 3, the words the shown cursor may run ahead of the evidence)`);
 console.log(`other speech first, then the recitation: ${other.chatterShown} words shown early, ${other.afterChatterReds} reds, cursor ${other.afterChatterCursor}/${other.afterChatterWords}`);
 const later = stats.shownLatLater.sort((a, b) => a - b);
 const lpct = (q) => (later.length ? later[Math.min(later.length - 1, Math.floor(later.length * q))] : 0);
@@ -577,6 +580,6 @@ const failed = stats.falseReds > MAX_FALSE_REDS || stats.caught < stats.planted 
   other.shown > 0 || other.judged > 0 || other.chatterShown > 0 || other.afterChatterReds > 0 || other.afterChatterCursor < other.afterChatterWords ||
   endings.finished < endings.cases || endings.reds > 0 || endings.selfFinished < endings.selfCases ||
   runUp.finished < runUp.cases || runUp.reds > 0 ||
-  anywhere.wrongPlace > 0 || anywhere.reds > 0 || anywhere.garbageFound > 0 || anywhere.found < anywhere.cases || (talkOver.on && (talkOver.on.live < talkOver.off.live || talkOver.on.reds > talkOver.off.reds)) || afterLock.judged > afterLock.leaked || afterLock.leaked > 3 || strayTally.flagged > 0;
+  anywhere.wrongPlace > 0 || anywhere.reds > 0 || anywhere.garbageFound > 0 || anywhere.found < anywhere.cases || (talkOver.on && (talkOver.on.live < talkOver.off.live || talkOver.on.reds > talkOver.off.reds)) || afterLock.judged > afterLock.leaked || afterLock.litMax > 3 || strayTally.flagged > 0;
 console.log(failed ? "GATE FAILED" : "GATE PASSED");
 process.exit(failed ? 1 : 0);

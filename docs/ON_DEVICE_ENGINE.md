@@ -111,6 +111,17 @@ Result on that recording: p90 2200 ms to 1240 ms, the stall is gone, and the one
 shown after other speech starts (at most one per case). Tried and dropped: counting a word as clear from
 the raw scores (GOP), 2200 to 2100 ms only.
 
+### Round two: the shown cursor runs ahead (same day)
+
+Raif on build 21: "it stalls at some points, then catches up quickly; it should be seamless". While the
+reciter is followed (two clear words of the last four), the shown cursor now runs up to three passable
+words ahead of the evidence (`SHOW_AHEAD`), hopping over one failing word when the next passes. His build
+20 session: p90 1240 ms to 820 ms; his earlier session 860 to 520 ms; the slow words left are single
+words, not runs. Price, measured by the gate: when other speech follows the reciter directly, up to three
+expected words light and pass (7 of 96 over three cases, was 2). Un-lighting them at stop instead was
+tried and dropped: it also took back muffled words the reciter had really said, and a resume then marked
+them skipped (blind review finding).
+
 ## Words from elsewhere (strays.ts, 2026-12-02)
 
 Mutoon repeat their phrasing, so a reciter can carry a similar line on ("عند الباء" ... "من الحروف واجب",
