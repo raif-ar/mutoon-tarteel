@@ -30,7 +30,7 @@ interface ReciteToolbarProps {
 function formatTime(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return `${m}:${String(s).padStart(2, "0")}`;
 }
 
 
@@ -39,8 +39,8 @@ function formatTime(sec: number): string {
 export function ReciteToolbar({
   listening,
   hideUpcoming,
+  mistakeCount,
   elapsedSec,
-  accuracyPct,
   // The live level now shows as the record orb's halo; the "mic seems
   // quiet" banner still covers low input.
   canFinish = false,
@@ -66,12 +66,23 @@ export function ReciteToolbar({
           <View
             style={styles.timerPill}
             accessible
-            accessibilityLabel={`${listening ? "Recording" : "Paused"}, ${formatTime(elapsedSec)}`}
+            accessibilityLabel={`${listening ? "Recording" : "Paused"}, ${formatTime(elapsedSec)}${
+              mistakeCount ? `, ${mistakeCount} ${mistakeCount === 1 ? "slip" : "slips"}` : ""
+            }`}
           >
             <View style={[styles.recDot, listening && styles.recDotLive]} />
             <Text style={styles.timer} numberOfLines={1} maxFontSizeMultiplier={scaleCap.control}>
               {formatTime(elapsedSec)}
             </Text>
+            {/* Slips so far, in red, once there is one. */}
+            {mistakeCount > 0 ? (
+              <>
+                <View style={styles.pillRule} />
+                <Text style={styles.slipCount} numberOfLines={1} maxFontSizeMultiplier={scaleCap.control}>
+                  {mistakeCount}
+                </Text>
+              </>
+            ) : null}
           </View>
 
           <Pressable
@@ -154,7 +165,7 @@ const useStyles = makeStyles((t) => ({
     alignItems: "center",
     paddingHorizontal: t.space.xxs,
   },
-  side: { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0, gap: t.space.xs, paddingLeft: t.space.xs },
+  side: { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0, gap: t.space.xxs, paddingLeft: t.space.xs },
   sideEnd: { justifyContent: "flex-end", gap: t.space.xs, paddingRight: t.space.xs },
   orbGap: { width: 84 },
   orbLayer: {
@@ -172,12 +183,19 @@ const useStyles = makeStyles((t) => ({
   timerPill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 5,
     height: 32,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     borderRadius: t.radius.full,
     backgroundColor: t.c.fill,
     flexShrink: 0,
+  },
+  pillRule: { width: 1, height: 14, backgroundColor: t.c.separator },
+  slipCount: {
+    ...t.type.footnote,
+    fontWeight: t.weight.semibold,
+    color: t.c.dangerText,
+    fontVariant: ["tabular-nums"],
   },
   recDot: {
     width: 7,

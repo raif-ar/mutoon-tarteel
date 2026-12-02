@@ -22,7 +22,6 @@ import {
 import type { ReciteEngineState, Slip } from "../../../src/lib/recite/types";
 import { getReciteBuildFingerprint } from "../../../src/lib/reciteBuildStamp";
 import { reciteLog } from "../../../src/lib/reciteLog";
-import { fonts } from "../../../src/theme/fonts";
 import { haptic } from "../../../src/theme/haptics";
 import { makeStyles, useTheme } from "../../../src/theme/theme";
 import { scaleCap } from "../../../src/theme/tokens";
@@ -114,24 +113,46 @@ export default function ReciteScreen() {
   const [peekWord, setPeekWord] = useState<string | null>(null);
   const [micDenied, setMicDenied] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [toastWord, setToastWord] = useState<string | null>(null);
   const [openSlip, setOpenSlip] = useState<Slip | null>(null);
 
   /** Seconds spent listening, across pauses (this is what counts toward the daily pace). */
   const listenedMs = useRef(0);
   const listenStartedAt = useRef<number | null>(null);
   const seenSlips = useRef<Set<number>>(new Set());
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishing = useRef(false);
 
-  const wordCursor = state?.wordCursor ?? 0;
-  const startWord = state?.startWord ?? (anywhere ? -1 : 0);
+  // Simulator and dev builds only (replay=demo): walks the cursor through the
+  // session on a timer, with a slip now and then, to check the page without audio.
+  const demoOn = params.replay === "demo" && canReplayFileAudio();
+  const [demoCursor, setDemoCursor] = useState(0);
+  useEffect(() => {
+    if (!demoOn) return;
+    const timer = setInterval(() => setDemoCursor((c) => Math.min(c + 1, totalWords - 1)), 380);
+    return () => clearInterval(timer);
+  }, [demoOn, totalWords]);
+  const demoSlips = useMemo(() => {
+    if (!demoOn) return NO_SLIPS;
+    const out: Slip[] = [];
+    let g = 0;
+    sessionLines.forEach((l, lineIndex) =>
+      l.line.words.forEach((expectedWord, wordIndex) => {
+        if (g % 23 === 9 && g <= demoCursor) {
+          out.push({ kind: "wrong", globalWordIndex: g, lineIndex, wordIndex, expectedWord, heard: "" });
+        }
+        g++;
+      }),
+    );
+    return out;
+  }, [demoOn, demoCursor, sessionLines]);
+
+  const wordCursor = demoOn ? demoCursor : (state?.wordCursor ?? 0);
+  const startWord = demoOn ? 0 : (state?.startWord ?? (anywhere ? -1 : 0));
   // Start anywhere: nothing to show until the engine has found the reciter's place.
   const finding = anywhere && startWord < 0;
   const lineIndex = state?.lineIndex ?? 0;
-  const mistakes = state?.mistakes ?? NO_SLIPS;
-  const listening = state?.isListening ?? false;
+  const mistakes = demoOn ? demoSlips : (state?.mistakes ?? NO_SLIPS);
+  const listening = demoOn || (state?.isListening ?? false);
   const preparing = state?.isPreparing ?? false;
 
   useEffect(() => {
@@ -199,7 +220,7 @@ export default function ReciteScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionKey]);
 
-  // "Slip caught" toast whenever a new slip lands.
+  // A haptic whenever a new slip lands.
   useEffect(() => {
     let newest: Slip | null = null;
     for (const m of mistakes) {
@@ -210,20 +231,17 @@ export default function ReciteScreen() {
     }
     if (newest && markLive) {
       // A slip on the word still being tested must not hand over the answer.
-      setToastWord(newest.globalWordIndex < wordCursor ? newest.expectedWord : "");
+      // The red word on the page is the signal; a light tap makes sure it's felt.
       haptic.warn();
-      if (toastTimer.current) clearTimeout(toastTimer.current);
-      toastTimer.current = setTimeout(() => setToastWord(null), 2600);
     }
     // Going back two lines drops the slips after that point: forget them here too.
     const live = new Set(mistakes.map((m) => m.globalWordIndex));
     for (const g of [...seenSlips.current]) if (!live.has(g)) seenSlips.current.delete(g);
     setOpenSlip((open) => (open && !live.has(open.globalWordIndex) ? null : open));
-  }, [mistakes, markLive, wordCursor]);
+  }, [mistakes, markLive]);
 
   useEffect(() => {
     return () => {
-      if (toastTimer.current) clearTimeout(toastTimer.current);
       if (peekTimer.current) clearTimeout(peekTimer.current);
       Speech.stop();
     };
@@ -366,7 +384,7 @@ export default function ReciteScreen() {
   const shownMistakes = markLive ? mistakes : NO_SLIPS;
   const openSlipLine = openSlip ? sessionLines[openSlip.lineIndex] : null;
 
-  // The toast and the slip pop-over sit just above the floating toolbar and its orb (8pt above the safe area).
+  // The slip pop-over sits just above the floating toolbar and its orb (8pt above the safe area).
   const overToolbar = insets.bottom + t.space.xs + RECITE_TOOLBAR_CLEARANCE + t.space.sm;
 
   return (
@@ -408,7 +426,11 @@ export default function ReciteScreen() {
         <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
       </View>
 
-      <View style={styles.banners}>
+      {/* Notices give way to the slip card, which sits in the same place. */}
+      <View
+        style={[styles.banners, { bottom: overToolbar }, openSlip != null && styles.bannersHidden]}
+        pointerEvents={openSlip != null ? "none" : "box-none"}
+      >
         {micDenied ? (
           <Banner
             icon="mic.slash.fill"
@@ -448,30 +470,9 @@ export default function ReciteScreen() {
         listening={listening}
         startWord={Math.max(0, startWord)}
         finding={finding}
-        style={[styles.mushaf, { paddingBottom: overToolbar }]}
+        bottomInset={overToolbar}
+        style={styles.mushaf}
       />
-
-      {/* Slip toast */}
-      <View
-        style={[
-          styles.toastWrap,
-          { bottom: overToolbar },
-          (toastWord == null || openSlip != null) && styles.toastHidden,
-        ]}
-        pointerEvents="none"
-      >
-        <View style={styles.toast}>
-          <View style={styles.toastDot} />
-          <Text style={styles.toastLabel} maxFontSizeMultiplier={scaleCap.control}>
-            Slip caught
-          </Text>
-          {toastWord ? (
-            <Text style={styles.toastWord} maxFontSizeMultiplier={scaleCap.control}>
-              {toastWord}
-            </Text>
-          ) : null}
-        </View>
-      </View>
 
       {/* What was heard for a slipped word */}
       {openSlip && openSlipLine ? (
@@ -584,7 +585,16 @@ const useStyles = makeStyles((t) => ({
     backgroundColor: t.c.accent,
     borderRadius: t.radius.full,
   },
-  banners: { gap: t.space.xs, paddingTop: t.space.xs, paddingHorizontal: t.space.md },
+  // Notices float just above the toolbar, so the text never jumps or hides under one.
+  banners: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    zIndex: 2,
+    gap: t.space.xs,
+    paddingHorizontal: t.space.md,
+  },
+  bannersHidden: { opacity: 0 },
   banner: {
     flexDirection: "row",
     alignItems: "center",
@@ -599,32 +609,6 @@ const useStyles = makeStyles((t) => ({
   peekWord: { ...t.arabic.inline, fontSize: 17, color: t.c.accentText, writingDirection: "rtl" },
   asrError: { ...t.type.footnote, color: t.c.dangerText, textAlign: "center" },
   mushaf: { flex: 1 },
-  toastWrap: {
-    position: "absolute",
-    left: t.space.md,
-    right: t.space.md,
-    alignItems: "center",
-  },
-  toastHidden: { opacity: 0 },
-  toast: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: t.space.xs,
-    paddingVertical: t.space.xs,
-    paddingHorizontal: t.space.md,
-    borderRadius: t.radius.full,
-    backgroundColor: t.c.surfaceRaised,
-    borderWidth: 0.5,
-    borderColor: t.c.separator,
-  },
-  toastDot: { width: 7, height: 7, borderRadius: t.radius.full, backgroundColor: t.c.danger },
-  toastLabel: { ...t.type.footnote, fontWeight: t.weight.semibold, color: t.c.label },
-  toastWord: {
-    fontFamily: fonts.arabic,
-    fontSize: 15,
-    color: t.c.dangerText,
-    includeFontPadding: false,
-  },
   slipCard: {
     position: "absolute",
     left: t.space.md,
