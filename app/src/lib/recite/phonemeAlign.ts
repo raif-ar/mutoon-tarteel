@@ -121,12 +121,18 @@ for (const pair of NEAR) {
   nearKey.add(b + a);
 }
 
+const LAM_AS_NUN = 0.7;
+
+/** Cost of hearing `b` where `a` was expected. */
 function subCost(a: string, b: string): number {
   if (a === b) return 0;
   const va = isVowel(a);
   const vb = isVowel(b);
   if (va && vb) return 0.4;
   if (nearKey.has(a + b)) return 0.5;
+  // Phone mics: the listener often hears an expected ل as ن (لام as نام, الأطفال as نطفن). One way only,
+  // and dearer than a near pair, so a short word with a second wrong consonant (هل said as من) stays a slip.
+  if (a === "ل" && b === "ن") return LAM_AS_NUN;
   return va !== vb ? 1.2 : 1;
 }
 /** Cost of an expected phoneme that was not heard. */
@@ -173,6 +179,9 @@ const SKIP_RUN = 3;
 const SOLID_ERR = 0.25;
 /** Released words remembered for the "are we following the reciter" check. */
 const TRUST_WORDS = 4;
+/** For lighting words up only (see `release`). */
+const SHOW_TRUST = 2;
+const SHOW_GAP = 3;
 /** This many heard sounds waiting with no word released means the reciter is no longer being followed. */
 const LOST_SYMBOLS = 48;
 const INF = 1e9;
@@ -780,7 +789,9 @@ export class PhonemeAligner {
         // words before it, which can never count as clear, may come along).
         const opening = before.length === 0 && out === 0 && trail === 0 && openingWord(k);
         const paired = opening || at(k - 1) || at(k - 2) || at(k + 1) || at(k + 2);
-        if (!paired && !(trust() >= 3 && k - out <= 2)) continue;
+        // On a phone mic muffled words come in runs and held the cursor back by seconds: for showing, two clear words
+        // among the last four are enough, and the clear word may follow up to three unclear ones.
+        if (!paired && !(trust() >= (showOnly ? SHOW_TRUST : 3) && k - out <= (showOnly ? SHOW_GAP : 2))) continue;
         for (let q = out; q <= k; q++) {
           hist.push(flags[q]);
           if (hist.length > TRUST_WORDS) hist.shift();
@@ -796,6 +807,16 @@ export class PhonemeAligner {
         if (clear >= 2 && clear >= 0.4 * run) out = n;
         else if (last && clear === run && trust() >= 1) out = n;
         else if (last ? trust() >= 2 && run <= 2 : trust() >= 3 && run <= 1) out = n;
+      }
+      // At a pause nothing more will come to vouch for the last words: while the reciter is being
+      // followed, a few passable words light up, so the reciter is not left waiting on an unlit line
+      // (they stopped after "في لام وراء", heard as "في نام ورا", and nothing lit). These words get
+      // their verdict at stop on the slip rules alone, so it stays at SHOW_GAP words; with three clear
+      // words of the last four required instead, the stall stayed (measured on that session).
+      if (showOnly && mode === "settle" && out < n && n - out <= SHOW_GAP && trust() >= SHOW_TRUST) {
+        let passable = true;
+        for (let k = out; k < n; k++) if (heardAs(k) === 0) passable = false;
+        if (passable) out = n;
       }
       if (showOnly && out < n && trust() >= 3 && heardAs(out) === 1) out++;
       return out;

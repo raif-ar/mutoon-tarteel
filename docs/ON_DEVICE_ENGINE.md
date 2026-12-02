@@ -95,6 +95,22 @@ finish), a run-up of one to three lines before the last word (6 of 6), talk 15 d
 61 words followed), and one-line sessions finishing by themselves (12 of 12). `--no-evidence` shows what the
 rule stops.
 
+## Lighting words sooner on a phone mic (2026-12-02)
+
+Raif's build 20 session (144 words): half the words lit within 0.3 s, but one in ten took 2.2 s or more,
+in runs, and the line stalled at "في لام وراء" (heard "في نام ورا"), so he restarted it three times. Cause:
+muffled words pass but are not "clear", and nothing lit until the next clear word. Changes, all in `release`
+and `subCost`:
+- For showing only: two clear words among the last four (was three), and the clear word may follow up to
+  three unclear ones (was two). Judging is unchanged.
+- At a pause, for showing only: up to three passable pending words light while the reciter is followed.
+  They get their verdict at stop on the slip rules alone.
+- An expected ل heard as ن costs 0.7 (was 1), one way only.
+Result on that recording: p90 2200 ms to 1240 ms, the stall is gone, and the one red (وللتنوين, heard with
+ن for ل) is gone. Gate unchanged: 0 false reds, 8/8 planted, 0 of 585 shown for non-recitation, 2 of 96
+shown after other speech starts (at most one per case). Tried and dropped: counting a word as clear from
+the raw scores (GOP), 2200 to 2100 ms only.
+
 ## Words from elsewhere (strays.ts, 2026-12-02)
 
 Mutoon repeat their phrasing, so a reciter can carry a similar line on ("عند الباء" ... "من الحروف واجب",
