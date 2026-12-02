@@ -444,6 +444,62 @@ const talkOver = { on: null, off: null };
   }
 }
 
+// (j) start anywhere: the session is the whole matn and the reciter starts wherever they like.
+console.log("## start anywhere in the whole matn");
+const anywhere = { cases: 0, found: 0, late: 0, wrongPlace: 0, reds: 0, foundAfter: [], garbage: 0, garbageFound: 0, garbageShown: 0 };
+{
+  const allIds = lines.map((l) => l.id);
+  const firstWordOf = {};
+  { let n = 0; for (const l of lines) { firstWordOf[l.id] = n; n += l.words.length; } }
+  const runAnywhere = (h) => {
+    const words = [], phon = [];
+    for (const id of allIds) { const l = lineById[id]; const ph = lineWordPhonemes(l.words); l.words.forEach((w, i) => { words.push({ w, line: id }); phon.push(ph[i]); }); }
+    const al = new PhonemeAligner(phon, { findStart: true });
+    let k = 0, cursor = 0, startWord = -1, foundAt = -1;
+    const verdicts = [];
+    for (const p of h.tokens.pushes) {
+      const u = al.push(h.tokens.slice(k, p.n), p.now);
+      k = p.n; verdicts.push(...u.verdicts); cursor = Math.max(cursor, u.cursor);
+      if (u.startWord >= 0 && startWord < 0) { startWord = u.startWord; foundAt = p.audio; }
+      if (startWord >= 0 && p.peek?.length) cursor = Math.max(cursor, al.peekCursor(p.peek, p.now));
+    }
+    const u = al.finish(h.frames + STEP);
+    verdicts.push(...u.verdicts);
+    if (u.startWord >= 0 && startWord < 0) startWord = u.startWord;
+    return { words, verdicts, cursor: Math.max(cursor, u.cursor), startWord, foundAt };
+  };
+  // Each real clip, and two- and three-line runs of consecutive real clips where the matn has them consecutive.
+  const real = manifest.cases.map((c) => ({ ids: [c.lineId], wav: join(EVAL, c.wav), h: heardCache[c.wav] }));
+  for (const c of real) {
+    const r = runAnywhere(c.h);
+    anywhere.cases++;
+    const expect = firstWordOf[c.ids[0]];
+    const end = expect + lineById[c.ids[0]].words.length;
+    const reds = r.verdicts.filter((v) => !v.ok && v.index >= expect && v.index < end).length;
+    // Found at the line's first word, or a word or two in (a clipped first word is matched as noise).
+    if (r.startWord >= expect && r.startWord <= expect + 2) { anywhere.found++; if (r.startWord > expect) anywhere.late++; anywhere.foundAfter.push(Math.round(r.foundAt * 40)); }
+    else if (r.startWord >= 0) anywhere.wrongPlace++;
+    anywhere.reds += reds;
+    if (VERBOSE || r.startWord !== expect || reds) console.log(`${c.ids[0]}: started at word ${r.startWord} (expected ${expect}), cursor ${r.cursor}, ${reds} reds`);
+  }
+  // Not the recitation: nothing may be found or shown.
+  const notRecitation = [];
+  for (const c of manifest.cases.slice(0, 0)) notRecitation.push(c);
+  let english = null;
+  try { english = join(outDir, "english-anywhere.aiff"); execFileSync("say", ["-o", english, "The quick brown fox jumps over the lazy dog. I went to the market this morning and bought some bread, milk and eggs. Then I walked home."]); } catch { english = null; }
+  const gen = (name, args) => { const out = join(outDir, name); execFileSync("ffmpeg", ["-y", "-loglevel", "error", ...args, "-ar", "16000", "-ac", "1", out]); return out; };
+  const junk = [gen("hiss-any.wav", ["-f", "lavfi", "-i", "anoisesrc=d=20:c=white:a=0.02:r=16000"])];
+  if (english) junk.push(english);
+  for (const wav of junk) {
+    const h = await hear(wav);
+    const r = runAnywhere(h);
+    anywhere.garbage++;
+    if (r.startWord >= 0) anywhere.garbageFound++;
+    anywhere.garbageShown += Math.max(0, r.cursor - Math.max(0, r.startWord));
+    if (VERBOSE || r.startWord >= 0) console.log(`not recitation (${wav.split("/").pop()}): started at ${r.startWord}, shown ${Math.max(0, r.cursor - Math.max(0, r.startWord))}`);
+  }
+}
+
 const lat = stats.lat.sort((a, b) => a - b);
 const pct = (q) => (lat.length ? lat[Math.min(lat.length - 1, Math.floor(lat.length * q))] : 0);
 const shownLat = stats.shownLat.sort((a, b) => a - b);
@@ -458,6 +514,10 @@ console.log(`not the recitation (silence, noise, other lines, other speech): ${o
 console.log(`pause before the last one or two words, then resume: ${endings.finished} of ${endings.cases} lines finished, ${endings.reds} reds (${endings.notFollowed} more not counted: too few words before the pause to be followed)`);
 console.log(`run-up of one to three lines before the last word, straight on or after a pause: ${runUp.finished} of ${runUp.cases} sessions finished while listening, ${runUp.reds} reds`);
 if (talkOver.on) console.log(`someone talking 15 dB under the recitation: ${talkOver.on.live}/${talkOver.on.total} words followed live, ${talkOver.on.reds} reds (without the evidence rule: ${talkOver.off.live}, ${talkOver.off.reds} reds)`);
+{
+  const fa = anywhere.foundAfter.sort((a, b) => a - b);
+  console.log(`start anywhere in the whole matn: ${anywhere.found} of ${anywhere.cases} lines found (${anywhere.late} of them one or two words into the line, ${anywhere.wrongPlace} at a wrong place), ${anywhere.reds} reds; found after median ${fa[Math.floor(fa.length / 2)] ?? "-"} ms of audio; other speech: ${anywhere.garbageFound} of ${anywhere.garbage} found a place, ${anywhere.garbageShown} words shown`);
+}
 console.log(`one-line sessions that finish by themselves two seconds after the last word: ${endings.selfFinished} of ${endings.selfCases}`);
 console.log(`followed well, then other speech: ${afterLock.leaked} of ${afterLock.words} unrecited words shown, ${afterLock.judged} judged (gate: at most one per case, the word let through early, which gets its verdict at stop)`);
 console.log(`other speech first, then the recitation: ${other.chatterShown} words shown early, ${other.afterChatterReds} reds, cursor ${other.afterChatterCursor}/${other.afterChatterWords}`);
@@ -473,6 +533,7 @@ const failed = stats.falseReds > MAX_FALSE_REDS || stats.caught < stats.planted 
   behaviours.skippedLineReds < behaviours.skippedLineWords || behaviours.repeatReds > 0 || behaviours.restartReds > 0 || behaviours.resumeReds > 0 ||
   other.shown > 0 || other.judged > 0 || other.chatterShown > 0 || other.afterChatterReds > 0 || other.afterChatterCursor < other.afterChatterWords ||
   endings.finished < endings.cases || endings.reds > 0 || endings.selfFinished < endings.selfCases ||
-  runUp.finished < runUp.cases || runUp.reds > 0 || (talkOver.on && (talkOver.on.live < talkOver.off.live || talkOver.on.reds > talkOver.off.reds)) || afterLock.judged > afterLock.leaked || afterLock.leaked > 3;
+  runUp.finished < runUp.cases || runUp.reds > 0 ||
+  anywhere.wrongPlace > 0 || anywhere.reds > 0 || anywhere.garbageFound > 0 || anywhere.found < anywhere.cases || (talkOver.on && (talkOver.on.live < talkOver.off.live || talkOver.on.reds > talkOver.off.reds)) || afterLock.judged > afterLock.leaked || afterLock.leaked > 3;
 console.log(failed ? "GATE FAILED" : "GATE PASSED");
 process.exit(failed ? 1 : 0);

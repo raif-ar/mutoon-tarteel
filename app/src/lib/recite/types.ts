@@ -35,4 +35,10 @@ export interface ReciteEngineState {
   inputLevel: number;
   /** The mic has been very quiet for a sustained stretch. */
   lowInput: boolean;
+  /**
+   * Session word the reciter started at. 0 for a session that starts at its first word; with
+   * `startAnywhere`, -1 until the engine has found where the reciter is. Words before it were not
+   * recited: "recited" means startWord <= i < wordCursor.
+   */
+  startWord: number;
 }

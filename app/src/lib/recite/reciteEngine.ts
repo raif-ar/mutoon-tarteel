@@ -86,6 +86,7 @@ export class ReciteEngine {
     stuckHint: false,
     inputLevel: 0,
     lowInput: false,
+    startWord: 0,
   };
 
   constructor(deps: ReciteEngineDeps = {}) {
@@ -94,14 +95,19 @@ export class ReciteEngine {
   }
 
   /** Lines of the session, in order. They need not be contiguous in the matn. */
-  loadSession(lines: FlatLineRef[]): void {
+  /**
+   * `startAnywhere`: the reciter may begin at any word of the session (a whole matn); the engine
+   * finds where from what it hears, and `state.startWord` stays -1 until then.
+   */
+  loadSession(lines: FlatLineRef[], options: { startAnywhere?: boolean } = {}): void {
     this.lines = lines;
     this.words = flattenSessionWords(lines);
     const phonemes: string[] = [];
     for (const l of lines) phonemes.push(...lineWordPhonemes(l.line.words));
-    this.aligner = new PhonemeAligner(phonemes);
+    this.aligner = new PhonemeAligner(phonemes, { findStart: options.startAnywhere === true });
     this.state = {
       ...this.state,
+      startWord: options.startAnywhere ? -1 : 0,
       wordCursor: 0,
       totalWords: this.words.length,
       lineIndex: 0,
@@ -319,7 +325,7 @@ export class ReciteEngine {
       // The model hears in 320 ms steps. Between steps, decode the audio already in hand from a
       // look-ahead and light words up from it: about 200 ms sooner. Nothing is committed from it.
       let peekMs = 0;
-      if (this.pending <= 1) {
+      if (this.pending <= 1 && this.state.startWord >= 0) {
         const ahead = await listener.peek();
         if (run !== this.run) return;
         if (ahead.length > 0) this.advanceTo(aligner.peekCursor(ahead, listener.frames));
@@ -369,6 +375,13 @@ export class ReciteEngine {
       };
       mistakes = [...mistakes, slip].sort((a, b) => a.globalWordIndex - b.globalWordIndex);
       reciteLog.mistake({ word: v.index, kind: slip.kind, expected: slip.expectedWord, heard: slip.heard, err: Number(v.err.toFixed(2)), atMs: v.atFrame * LISTENER_FRAME_MS });
+    }
+    if (update.startWord !== this.state.startWord && update.startWord >= 0) {
+      // Found where the reciter started: the cursor jumps there (words before it stay unrecited).
+      reciteLog.cursor("start", { word: update.startWord });
+      this.state = { ...this.state, startWord: update.startWord, wordCursor: Math.max(this.state.wordCursor, update.startWord), ...this.position(Math.max(this.state.wordCursor, update.startWord)) };
+      this.lastAdvanceMs = Date.now();
+      this.emitNow();
     }
     const cursor = Math.max(this.state.wordCursor, update.cursor);
     if (cursor === this.state.wordCursor && mistakes === this.state.mistakes) return;
